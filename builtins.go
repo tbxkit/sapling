@@ -1,0 +1,436 @@
+package sapling
+
+import (
+	"encoding/json"
+	"fmt"
+	"html"
+	"math"
+	"reflect"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// FilterFunc implements a |filter. args are the already-evaluated
+// positional arguments passed after the filter name.
+type FilterFunc func(v any, args []any) (any, error)
+
+// TestFunc implements an `is test`.
+type TestFunc func(v any, args []any) (bool, error)
+
+// FunctionFunc implements a bare function() call.
+type FunctionFunc func(args []any) (any, error)
+
+func defaultFilters() map[string]FilterFunc {
+	return map[string]FilterFunc{
+		"upper":      func(v any, a []any) (any, error) { return strings.ToUpper(toDisplayString(v)), nil },
+		"lower":      func(v any, a []any) (any, error) { return strings.ToLower(toDisplayString(v)), nil },
+		"trim":       filterTrim,
+		"capitalize": filterCapitalize,
+		"length":     filterLength,
+		"join":       filterJoin,
+		"default":    filterDefault,
+		"first":      filterFirst,
+		"last":       filterLast,
+		"slice":      filterSlice,
+		"date":       filterDate,
+		"escape":     func(v any, a []any) (any, error) { return html.EscapeString(toDisplayString(v)), nil },
+		"e":          func(v any, a []any) (any, error) { return html.EscapeString(toDisplayString(v)), nil },
+		"raw":        func(v any, a []any) (any, error) { return v, nil },
+		"json_encode": func(v any, a []any) (any, error) {
+			b, err := json.Marshal(v)
+			if err != nil {
+				return nil, err
+			}
+			return string(b), nil
+		},
+		"keys":    filterKeys,
+		"merge":   filterMerge,
+		"split":   filterSplit,
+		"replace": filterReplace,
+		"sort":    filterSort,
+		"reverse": filterReverse,
+		"abs":     filterAbs,
+		"round":   filterRound,
+	}
+}
+
+func defaultTests() map[string]TestFunc {
+	return map[string]TestFunc{
+		"defined":  func(v any, a []any) (bool, error) { return v != nil, nil },
+		"empty":    func(v any, a []any) (bool, error) { return isEmptyValue(v), nil },
+		"null":     func(v any, a []any) (bool, error) { return v == nil, nil },
+		"none":     func(v any, a []any) (bool, error) { return v == nil, nil },
+		"even":     func(v any, a []any) (bool, error) { i, ok := toInt(v); return ok && i%2 == 0, nil },
+		"odd":      func(v any, a []any) (bool, error) { i, ok := toInt(v); return ok && i%2 != 0, nil },
+		"iterable": func(v any, a []any) (bool, error) { _, ok := iterateSeq(v); return ok, nil },
+	}
+}
+
+func defaultFunctions() map[string]FunctionFunc {
+	return map[string]FunctionFunc{
+		"range": funcRange,
+		"date":  funcDate,
+	}
+}
+
+func filterTrim(v any, a []any) (any, error) {
+	s := toDisplayString(v)
+	if len(a) > 0 {
+		return strings.Trim(s, toDisplayString(a[0])), nil
+	}
+	return strings.TrimSpace(s), nil
+}
+
+func filterCapitalize(v any, a []any) (any, error) {
+	s := toDisplayString(v)
+	if s == "" {
+		return s, nil
+	}
+	r := []rune(s)
+	return strings.ToUpper(string(r[0])) + string(r[1:]), nil
+}
+
+func filterLength(v any, a []any) (any, error) {
+	if v == nil {
+		return int64(0), nil
+	}
+	if s, ok := v.(string); ok {
+		return int64(utf8.RuneCountInString(s)), nil
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return int64(rv.Len()), nil
+	}
+	return int64(0), nil
+}
+
+func filterJoin(v any, a []any) (any, error) {
+	sep := ""
+	if len(a) > 0 {
+		sep = toDisplayString(a[0])
+	}
+	items, ok := iterateSeq(v)
+	if !ok {
+		return toDisplayString(v), nil
+	}
+	parts := make([]string, len(items))
+	for i, it := range items {
+		parts[i] = toDisplayString(it.Val)
+	}
+	return strings.Join(parts, sep), nil
+}
+
+func filterDefault(v any, a []any) (any, error) {
+	if isEmptyValue(v) && len(a) > 0 {
+		return a[0], nil
+	}
+	return v, nil
+}
+
+func filterFirst(v any, a []any) (any, error) {
+	if s, ok := v.(string); ok {
+		r := []rune(s)
+		if len(r) == 0 {
+			return "", nil
+		}
+		return string(r[0]), nil
+	}
+	items, ok := iterateSeq(v)
+	if !ok || len(items) == 0 {
+		return nil, nil
+	}
+	return items[0].Val, nil
+}
+
+func filterLast(v any, a []any) (any, error) {
+	if s, ok := v.(string); ok {
+		r := []rune(s)
+		if len(r) == 0 {
+			return "", nil
+		}
+		return string(r[len(r)-1]), nil
+	}
+	items, ok := iterateSeq(v)
+	if !ok || len(items) == 0 {
+		return nil, nil
+	}
+	return items[len(items)-1].Val, nil
+}
+
+func filterSlice(v any, a []any) (any, error) {
+	if len(a) == 0 {
+		return v, nil
+	}
+	start, _ := toInt(a[0])
+	if s, ok := v.(string); ok {
+		r := []rune(s)
+		end := len(r)
+		if len(a) > 1 {
+			n, _ := toInt(a[1])
+			end = start + n
+		}
+		start, end = clampRange(start, end, len(r))
+		return string(r[start:end]), nil
+	}
+	items, ok := iterateSeq(v)
+	if !ok {
+		return v, nil
+	}
+	end := len(items)
+	if len(a) > 1 {
+		n, _ := toInt(a[1])
+		end = start + n
+	}
+	start, end = clampRange(start, end, len(items))
+	out := make([]any, 0, end-start)
+	for _, it := range items[start:end] {
+		out = append(out, it.Val)
+	}
+	return out, nil
+}
+
+func clampRange(start, end, length int) (int, int) {
+	if start < 0 {
+		start = 0
+	}
+	if start > length {
+		start = length
+	}
+	if end < start {
+		end = start
+	}
+	if end > length {
+		end = length
+	}
+	return start, end
+}
+
+func filterDate(v any, a []any) (any, error) {
+	layout := "2006-01-02"
+	if len(a) > 0 {
+		layout = toDisplayString(a[0])
+	}
+	t, ok := toTime(v)
+	if !ok {
+		return "", fmt.Errorf("date filter: cannot interpret %T as a date", v)
+	}
+	return t.Format(layout), nil
+}
+
+func toTime(v any) (time.Time, bool) {
+	switch t := v.(type) {
+	case time.Time:
+		return t, true
+	case string:
+		for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02"} {
+			if parsed, err := time.Parse(layout, t); err == nil {
+				return parsed, true
+			}
+		}
+	case int64:
+		return time.Unix(t, 0), true
+	case int:
+		return time.Unix(int64(t), 0), true
+	}
+	return time.Time{}, false
+}
+
+func filterKeys(v any, a []any) (any, error) {
+	items, ok := iterateSeq(v)
+	if !ok {
+		return []any{}, nil
+	}
+	out := make([]any, len(items))
+	for i, it := range items {
+		out[i] = it.Key
+	}
+	return out, nil
+}
+
+func filterMerge(v any, a []any) (any, error) {
+	if len(a) == 0 {
+		return v, nil
+	}
+	if m1, ok := v.(map[string]any); ok {
+		if m2, ok := a[0].(map[string]any); ok {
+			out := map[string]any{}
+			for k, val := range m1 {
+				out[k] = val
+			}
+			for k, val := range m2 {
+				out[k] = val
+			}
+			return out, nil
+		}
+	}
+	items1, ok1 := iterateSeq(v)
+	items2, ok2 := iterateSeq(a[0])
+	if ok1 && ok2 {
+		out := make([]any, 0, len(items1)+len(items2))
+		for _, it := range items1 {
+			out = append(out, it.Val)
+		}
+		for _, it := range items2 {
+			out = append(out, it.Val)
+		}
+		return out, nil
+	}
+	return v, nil
+}
+
+func filterSplit(v any, a []any) (any, error) {
+	if len(a) == 0 {
+		return []any{toDisplayString(v)}, nil
+	}
+	parts := strings.Split(toDisplayString(v), toDisplayString(a[0]))
+	out := make([]any, len(parts))
+	for i, p := range parts {
+		out[i] = p
+	}
+	return out, nil
+}
+
+func filterReplace(v any, a []any) (any, error) {
+	s := toDisplayString(v)
+	if len(a) == 0 {
+		return s, nil
+	}
+	if m, ok := a[0].(map[string]any); ok {
+		for search, repl := range m {
+			s = strings.ReplaceAll(s, search, toDisplayString(repl))
+		}
+		return s, nil
+	}
+	if len(a) >= 2 {
+		return strings.ReplaceAll(s, toDisplayString(a[0]), toDisplayString(a[1])), nil
+	}
+	return s, nil
+}
+
+func filterSort(v any, a []any) (any, error) {
+	items, ok := iterateSeq(v)
+	if !ok {
+		return v, nil
+	}
+	out := make([]any, len(items))
+	for i, it := range items {
+		out[i] = it.Val
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		af, _, _, aok := asNumber(out[i])
+		bf, _, _, bok := asNumber(out[j])
+		if aok && bok {
+			return af < bf
+		}
+		return toDisplayString(out[i]) < toDisplayString(out[j])
+	})
+	return out, nil
+}
+
+func filterReverse(v any, a []any) (any, error) {
+	items, ok := iterateSeq(v)
+	if !ok {
+		return v, nil
+	}
+	out := make([]any, len(items))
+	for i, it := range items {
+		out[len(items)-1-i] = it.Val
+	}
+	return out, nil
+}
+
+func filterAbs(v any, a []any) (any, error) {
+	f, isInt, i, ok := asNumber(v)
+	if !ok {
+		return nil, fmt.Errorf("abs filter: %T is not numeric", v)
+	}
+	if isInt {
+		if i < 0 {
+			i = -i
+		}
+		return i, nil
+	}
+	return math.Abs(f), nil
+}
+
+func filterRound(v any, a []any) (any, error) {
+	f, _, _, ok := asNumber(v)
+	if !ok {
+		return nil, fmt.Errorf("round filter: %T is not numeric", v)
+	}
+	precision := 0
+	if len(a) > 0 {
+		precision, _ = toInt(a[0])
+	}
+	mult := math.Pow(10, float64(precision))
+	return math.Round(f*mult) / mult, nil
+}
+
+func isEmptyValue(v any) bool {
+	if v == nil {
+		return true
+	}
+	switch t := v.(type) {
+	case string:
+		return t == ""
+	case bool:
+		return !t
+	case int:
+		return t == 0
+	case int64:
+		return t == 0
+	case float64:
+		return t == 0
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return rv.Len() == 0
+	}
+	return false
+}
+
+func funcRange(args []any) (any, error) {
+	if len(args) < 2 {
+		return nil, fmt.Errorf("range() expects at least 2 arguments")
+	}
+	lo, ok1 := toInt(args[0])
+	hi, ok2 := toInt(args[1])
+	if !ok1 || !ok2 {
+		return nil, fmt.Errorf("range() bounds must be numeric")
+	}
+	step := 1
+	if len(args) > 2 {
+		if s, ok := toInt(args[2]); ok && s != 0 {
+			step = s
+			if step < 0 {
+				step = -step
+			}
+		}
+	}
+	var out []any
+	if lo <= hi {
+		for i := lo; i <= hi; i += step {
+			out = append(out, int64(i))
+		}
+	} else {
+		for i := lo; i >= hi; i -= step {
+			out = append(out, int64(i))
+		}
+	}
+	return out, nil
+}
+
+func funcDate(args []any) (any, error) {
+	if len(args) == 0 {
+		return time.Now(), nil
+	}
+	t, ok := toTime(args[0])
+	if !ok {
+		return nil, fmt.Errorf("date(): cannot interpret %T as a date", args[0])
+	}
+	return t, nil
+}

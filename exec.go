@@ -1,0 +1,224 @@
+package sapling
+
+import (
+	"errors"
+	"io"
+)
+
+// renderNamed resolves name's inheritance chain and renders it to out with
+// vars as the top-level context. It is the shared entrypoint used by both
+// Sapling.Render and {% include %}.
+func (eng *Sapling) renderNamed(name string, vars map[string]any, out io.Writer) error {
+	globalScope := newScope(nil)
+	for k, v := range vars {
+		globalScope.set(k, v)
+	}
+	plan, err := eng.buildRenderPlan(name, globalScope)
+	if err != nil {
+		return err
+	}
+	root := plan.chain[0]
+	st := &execState{eng: eng, out: out, scope: newScope(root.localScope), plan: plan}
+	return st.execNodes(root.tmpl.Body)
+}
+
+func (st *execState) execNodes(nodes []Node) error {
+	for _, n := range nodes {
+		if err := st.execNode(n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (st *execState) execNode(n Node) error {
+	switch t := n.(type) {
+	case *TextNode:
+		_, err := io.WriteString(st.out, t.Text)
+		return err
+
+	case *PrintNode:
+		v, err := st.eval(t.Expr)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(st.out, toDisplayString(v))
+		return err
+
+	case *IfNode:
+		for _, br := range t.Branches {
+			v, err := st.eval(br.Cond)
+			if err != nil {
+				return err
+			}
+			if isTruthy(v) {
+				return st.execNodes(br.Body)
+			}
+		}
+		if t.Else != nil {
+			return st.execNodes(t.Else)
+		}
+		return nil
+
+	case *ForNode:
+		return st.execFor(t)
+
+	case *SetNode:
+		v, err := st.eval(t.Expr)
+		if err != nil {
+			return err
+		}
+		st.scope.set(t.Name, v)
+		return nil
+
+	case *BlockNode:
+		return st.execBlock(t)
+
+	case *ExtendsNode, *UseNode, *MacroNode:
+		return nil // handled structurally by buildRenderPlan / compile
+
+	case *ImportNode:
+		return st.execImport(t)
+
+	case *FromNode:
+		return st.execFrom(t)
+
+	case *IncludeNode:
+		return st.execInclude(t)
+
+	default:
+		return &TemplateError{Msg: "unsupported node type in exec"}
+	}
+}
+
+func (st *execState) execBlock(t *BlockNode) error {
+	var defs []blockDef
+	if st.plan != nil {
+		defs = st.plan.blockDefs[t.Name]
+	}
+	if len(defs) == 0 {
+		return st.execNodes(t.Body)
+	}
+	top := defs[0]
+	childScope := newScope(top.level.localScope)
+	frame := &blockFrame{name: t.Name, index: 0, defs: defs}
+	return st.withScope(childScope).withFrame(frame).execNodes(top.node.Body)
+}
+
+func (st *execState) execFor(t *ForNode) error {
+	seq, err := st.eval(t.Seq)
+	if err != nil {
+		return err
+	}
+	items, ok := iterateSeq(seq)
+	if !ok || len(items) == 0 {
+		if t.Else != nil {
+			return st.execNodes(t.Else)
+		}
+		return nil
+	}
+	n := len(items)
+	for i, it := range items {
+		child := newScope(st.scope)
+		if t.KeyName != "" {
+			child.set(t.KeyName, it.Key)
+		}
+		child.set(t.ValName, it.Val)
+		child.set("loop", map[string]any{
+			"index":     i + 1,
+			"index0":    i,
+			"revindex":  n - i,
+			"revindex0": n - i - 1,
+			"first":     i == 0,
+			"last":      i == n-1,
+			"length":    n,
+		})
+		if err := st.withScope(child).execNodes(t.Body); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (st *execState) execImport(t *ImportNode) error {
+	name, err := st.evalTemplateName(t.Template)
+	if err != nil {
+		return err
+	}
+	ct, err := st.eng.getCompiled(name)
+	if err != nil {
+		return err
+	}
+	ns := macroNamespace{}
+	for mname, mnode := range ct.Macros {
+		ns[mname] = &macroValue{eng: st.eng, node: mnode}
+	}
+	st.scope.set(t.Alias, ns)
+	return nil
+}
+
+func (st *execState) execFrom(t *FromNode) error {
+	name, err := st.evalTemplateName(t.Template)
+	if err != nil {
+		return err
+	}
+	ct, err := st.eng.getCompiled(name)
+	if err != nil {
+		return err
+	}
+	for _, imp := range t.Imports {
+		mnode, ok := ct.Macros[imp.Name]
+		if !ok {
+			return &TemplateError{Template: name, Line: t.Line, Msg: "macro \"" + imp.Name + "\" not found"}
+		}
+		st.scope.set(imp.Alias, &macroValue{eng: st.eng, node: mnode})
+	}
+	return nil
+}
+
+func (st *execState) execInclude(t *IncludeNode) error {
+	name, err := st.evalTemplateName(t.Template)
+	if err != nil {
+		return err
+	}
+	if _, err := st.eng.getCompiled(name); err != nil {
+		var nf *NotFoundError
+		if t.IgnoreMissing && errors.As(err, &nf) {
+			return nil
+		}
+		return err
+	}
+
+	var vars map[string]any
+	if t.Only {
+		vars = map[string]any{}
+	} else {
+		vars = st.scope.flatten()
+	}
+	if t.With != nil {
+		extra, err := st.eval(t.With)
+		if err != nil {
+			return err
+		}
+		m, ok := extra.(map[string]any)
+		if !ok {
+			return &TemplateError{Line: t.Line, Msg: "include 'with' expression must be a hash"}
+		}
+		for k, v := range m {
+			vars[k] = v
+		}
+	}
+	return st.eng.renderNamed(name, vars, st.out)
+}
+
+func (st *execState) evalTemplateName(e Expr) (string, error) {
+	v, err := st.eval(e)
+	if err != nil {
+		return "", err
+	}
+	s, ok := v.(string)
+	if !ok {
+		return "", &TemplateError{Line: e.exprLine(), Msg: "expected a string template name"}
+	}
+	return s, nil
+}

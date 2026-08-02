@@ -1,0 +1,748 @@
+package sapling
+
+import (
+	"fmt"
+	"math"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// eval evaluates an expression against the current scope/block frame.
+func (st *execState) eval(e Expr) (any, error) {
+	switch t := e.(type) {
+	case *LiteralExpr:
+		return t.Value, nil
+	case *NameExpr:
+		v, _ := st.scope.get(t.Name)
+		return v, nil
+	case *GetAttrExpr:
+		return st.evalGetAttr(t)
+	case *ArrayExpr:
+		items := make([]any, len(t.Items))
+		for i, it := range t.Items {
+			v, err := st.eval(it)
+			if err != nil {
+				return nil, err
+			}
+			items[i] = v
+		}
+		return items, nil
+	case *HashExpr:
+		m := map[string]any{}
+		for i, k := range t.Keys {
+			kv, err := st.eval(k)
+			if err != nil {
+				return nil, err
+			}
+			key, ok := kv.(string)
+			if !ok {
+				key = toDisplayString(kv)
+			}
+			v, err := st.eval(t.Values[i])
+			if err != nil {
+				return nil, err
+			}
+			m[key] = v
+		}
+		return m, nil
+	case *BinaryExpr:
+		return st.evalBinary(t)
+	case *UnaryExpr:
+		return st.evalUnary(t)
+	case *ConditionalExpr:
+		cond, err := st.eval(t.Cond)
+		if err != nil {
+			return nil, err
+		}
+		if isTruthy(cond) {
+			if t.Yes != nil {
+				return st.eval(t.Yes)
+			}
+			return cond, nil
+		}
+		return st.eval(t.No)
+	case *FilterExpr:
+		return st.evalFilter(t)
+	case *TestExpr:
+		return st.evalTest(t)
+	case *FuncCallExpr:
+		return st.evalFuncCall(t)
+	case *ParentCallExpr:
+		return st.evalParentCall()
+	default:
+		return nil, &TemplateError{Line: e.exprLine(), Msg: fmt.Sprintf("unsupported expression %T", e)}
+	}
+}
+
+func (st *execState) evalGetAttr(t *GetAttrExpr) (any, error) {
+	obj, err := st.eval(t.Node)
+	if err != nil {
+		return nil, err
+	}
+	if t.IsCall {
+		name := ""
+		if lit, ok := t.Attr.(*LiteralExpr); ok {
+			name, _ = lit.Value.(string)
+		}
+		args := make([]any, len(t.Args))
+		for i, a := range t.Args {
+			v, err := st.eval(a)
+			if err != nil {
+				return nil, err
+			}
+			args[i] = v
+		}
+		var named map[string]any
+		if t.NamedArgs != nil {
+			named = map[string]any{}
+			for k, ex := range t.NamedArgs {
+				v, err := st.eval(ex)
+				if err != nil {
+					return nil, err
+				}
+				named[k] = v
+			}
+		}
+		if ns, ok := obj.(macroNamespace); ok {
+			mv, ok := ns[name]
+			if !ok {
+				return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("macro %q not found", name)}
+			}
+			return mv.call(args, named)
+		}
+		return callMethod(obj, name, args, t.Line)
+	}
+	attr, err := st.eval(t.Attr)
+	if err != nil {
+		return nil, err
+	}
+	v, _ := resolveAttr(obj, attr)
+	return v, nil
+}
+
+func (st *execState) evalParentCall() (any, error) {
+	if st.frame == nil {
+		return nil, &TemplateError{Msg: "parent() called outside of a block"}
+	}
+	idx := st.frame.index + 1
+	if idx >= len(st.frame.defs) {
+		return nil, &TemplateError{Msg: fmt.Sprintf("block %q has no parent definition", st.frame.name)}
+	}
+	next := st.frame.defs[idx]
+	var buf strings.Builder
+	childScope := newScope(next.level.localScope)
+	newFrame := &blockFrame{name: st.frame.name, index: idx, defs: st.frame.defs}
+	childSt := st.withOut(&buf).withScope(childScope).withFrame(newFrame)
+	if err := childSt.execNodes(next.node.Body); err != nil {
+		return nil, err
+	}
+	return buf.String(), nil
+}
+
+func (st *execState) evalFuncCall(t *FuncCallExpr) (any, error) {
+	if v, ok := st.scope.get(t.Name); ok {
+		if mv, ok := v.(*macroValue); ok {
+			args := make([]any, len(t.Args))
+			for i, a := range t.Args {
+				av, err := st.eval(a)
+				if err != nil {
+					return nil, err
+				}
+				args[i] = av
+			}
+			return mv.call(args, nil)
+		}
+	}
+	fn, ok := st.eng.functions[t.Name]
+	if !ok {
+		return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("unknown function %q", t.Name)}
+	}
+	args := make([]any, len(t.Args))
+	for i, a := range t.Args {
+		av, err := st.eval(a)
+		if err != nil {
+			return nil, err
+		}
+		args[i] = av
+	}
+	return fn(args)
+}
+
+func (st *execState) evalFilter(t *FilterExpr) (any, error) {
+	v, err := st.eval(t.Node)
+	if err != nil {
+		return nil, err
+	}
+	args := make([]any, len(t.Args))
+	for i, a := range t.Args {
+		av, err := st.eval(a)
+		if err != nil {
+			return nil, err
+		}
+		args[i] = av
+	}
+	fn, ok := st.eng.filters[t.Name]
+	if !ok {
+		return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("unknown filter %q", t.Name)}
+	}
+	return fn(v, args)
+}
+
+func (st *execState) evalTest(t *TestExpr) (any, error) {
+	v, err := st.eval(t.Node)
+	if err != nil {
+		return nil, err
+	}
+	args := make([]any, len(t.Args))
+	for i, a := range t.Args {
+		av, err := st.eval(a)
+		if err != nil {
+			return nil, err
+		}
+		args[i] = av
+	}
+	fn, ok := st.eng.tests[t.Name]
+	if !ok {
+		return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("unknown test %q", t.Name)}
+	}
+	result, err := fn(v, args)
+	if err != nil {
+		return nil, err
+	}
+	if t.Negated {
+		return !result, nil
+	}
+	return result, nil
+}
+
+func (st *execState) evalUnary(t *UnaryExpr) (any, error) {
+	v, err := st.eval(t.Expr)
+	if err != nil {
+		return nil, err
+	}
+	switch t.Op {
+	case "not":
+		return !isTruthy(v), nil
+	case "-":
+		f, isInt, i, ok := asNumber(v)
+		if !ok {
+			return nil, &TemplateError{Line: t.Line, Msg: "cannot negate a non-numeric value"}
+		}
+		if isInt {
+			return -i, nil
+		}
+		return -f, nil
+	case "+":
+		return v, nil
+	}
+	return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("unknown unary operator %q", t.Op)}
+}
+
+func (st *execState) evalBinary(t *BinaryExpr) (any, error) {
+	switch t.Op {
+	case "and":
+		l, err := st.eval(t.Left)
+		if err != nil {
+			return nil, err
+		}
+		if !isTruthy(l) {
+			return false, nil
+		}
+		r, err := st.eval(t.Right)
+		if err != nil {
+			return nil, err
+		}
+		return isTruthy(r), nil
+	case "or":
+		l, err := st.eval(t.Left)
+		if err != nil {
+			return nil, err
+		}
+		if isTruthy(l) {
+			return true, nil
+		}
+		r, err := st.eval(t.Right)
+		if err != nil {
+			return nil, err
+		}
+		return isTruthy(r), nil
+	}
+
+	left, err := st.eval(t.Left)
+	if err != nil {
+		return nil, err
+	}
+	if t.Op == "??" {
+		if left != nil {
+			return left, nil
+		}
+		return st.eval(t.Right)
+	}
+	right, err := st.eval(t.Right)
+	if err != nil {
+		return nil, err
+	}
+	switch t.Op {
+	case "+":
+		return numOp(left, right, '+', t.Line)
+	case "-":
+		return numOp(left, right, '-', t.Line)
+	case "*":
+		return numOp(left, right, '*', t.Line)
+	case "/":
+		return divOp(left, right, false, t.Line)
+	case "//":
+		return divOp(left, right, true, t.Line)
+	case "%":
+		return modOp(left, right, t.Line)
+	case "**":
+		return powOp(left, right, t.Line)
+	case "~":
+		return toDisplayString(left) + toDisplayString(right), nil
+	case "..":
+		return rangeOp(left, right, t.Line)
+	case "==":
+		return deepEqual(left, right), nil
+	case "!=":
+		return !deepEqual(left, right), nil
+	case "<", "<=", ">", ">=":
+		return compareOp(t.Op, left, right, t.Line)
+	case "in":
+		return inOp(left, right), nil
+	case "not in":
+		return !inOp(left, right), nil
+	}
+	return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("unknown operator %q", t.Op)}
+}
+
+// --- macros ---
+
+type macroNamespace map[string]*macroValue
+
+type macroValue struct {
+	eng  *Sapling
+	node *MacroNode
+}
+
+func (mv *macroValue) call(args []any, named map[string]any) (string, error) {
+	sc := newScope(nil)
+	paramSt := &execState{eng: mv.eng, out: discardWriter{}, scope: sc}
+	for i, p := range mv.node.Params {
+		if named != nil {
+			if nv, ok := named[p.Name]; ok {
+				sc.set(p.Name, nv)
+				continue
+			}
+		}
+		var v any
+		if i < len(args) {
+			v = args[i]
+		} else if p.Default != nil {
+			dv, err := paramSt.eval(p.Default)
+			if err != nil {
+				return "", err
+			}
+			v = dv
+		}
+		sc.set(p.Name, v)
+	}
+	var buf strings.Builder
+	bodySt := &execState{eng: mv.eng, out: &buf, scope: sc}
+	if err := bodySt.execNodes(mv.node.Body); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
+// --- attribute / method resolution ---
+
+func resolveAttr(obj any, attr any) (any, bool) {
+	if obj == nil || attr == nil {
+		return nil, false
+	}
+	rv := reflect.ValueOf(obj)
+	if rv.Kind() == reflect.Map {
+		return mapIndex(rv, attr)
+	}
+	if name, ok := attr.(string); ok {
+		if m := rv.MethodByName(name); m.IsValid() && m.Type().NumIn() == 0 && m.Type().NumOut() >= 1 {
+			out := m.Call(nil)
+			return out[0].Interface(), true
+		}
+	}
+	for rv.Kind() == reflect.Ptr {
+		if rv.IsNil() {
+			return nil, false
+		}
+		rv = rv.Elem()
+	}
+	switch rv.Kind() {
+	case reflect.Map:
+		return mapIndex(rv, attr)
+	case reflect.Struct:
+		name, ok := attr.(string)
+		if !ok {
+			return nil, false
+		}
+		f := rv.FieldByName(name)
+		if f.IsValid() && f.CanInterface() {
+			return f.Interface(), true
+		}
+		return nil, false
+	case reflect.Slice, reflect.Array:
+		idx, ok := toInt(attr)
+		if !ok || idx < 0 || idx >= rv.Len() {
+			return nil, false
+		}
+		return rv.Index(idx).Interface(), true
+	case reflect.String:
+		idx, ok := toInt(attr)
+		if !ok || idx < 0 || idx >= rv.Len() {
+			return nil, false
+		}
+		return string(rv.String()[idx]), true
+	}
+	return nil, false
+}
+
+func mapIndex(rv reflect.Value, attr any) (any, bool) {
+	keyType := rv.Type().Key()
+	av := reflect.ValueOf(attr)
+	var attrVal reflect.Value
+	switch {
+	case av.Type().AssignableTo(keyType):
+		attrVal = av
+	case av.Type().ConvertibleTo(keyType) && isNumericKind(av.Kind()) == isNumericKind(keyType.Kind()):
+		attrVal = av.Convert(keyType)
+	case keyType.Kind() == reflect.String:
+		attrVal = reflect.ValueOf(toDisplayString(attr))
+	default:
+		return nil, false
+	}
+	v := rv.MapIndex(attrVal)
+	if !v.IsValid() {
+		return nil, false
+	}
+	return v.Interface(), true
+}
+
+func isNumericKind(k reflect.Kind) bool {
+	switch k {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return true
+	}
+	return false
+}
+
+func callMethod(obj any, name string, args []any, line int) (any, error) {
+	if obj == nil {
+		return nil, &TemplateError{Line: line, Msg: fmt.Sprintf("cannot call method %q on null", name)}
+	}
+	rv := reflect.ValueOf(obj)
+	m := rv.MethodByName(name)
+	if !m.IsValid() {
+		return nil, &TemplateError{Line: line, Msg: fmt.Sprintf("unknown method or macro %q", name)}
+	}
+	mt := m.Type()
+	in := make([]reflect.Value, len(args))
+	for i, a := range args {
+		if i >= mt.NumIn() || mt.IsVariadic() && i >= mt.NumIn()-1 {
+			in[i] = reflect.ValueOf(a)
+			continue
+		}
+		want := mt.In(i)
+		if a == nil {
+			in[i] = reflect.Zero(want)
+			continue
+		}
+		av := reflect.ValueOf(a)
+		if av.Type().AssignableTo(want) {
+			in[i] = av
+		} else if av.Type().ConvertibleTo(want) {
+			in[i] = av.Convert(want)
+		} else {
+			in[i] = av
+		}
+	}
+	out := m.Call(in)
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out[0].Interface(), nil
+}
+
+// --- sequences, truthiness, display ---
+
+type kvPair struct {
+	Key any
+	Val any
+}
+
+func iterateSeq(v any) ([]kvPair, bool) {
+	if v == nil {
+		return nil, false
+	}
+	rv := reflect.ValueOf(v)
+	for rv.Kind() == reflect.Ptr {
+		if rv.IsNil() {
+			return nil, false
+		}
+		rv = rv.Elem()
+	}
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array:
+		out := make([]kvPair, rv.Len())
+		for i := range out {
+			out[i] = kvPair{Key: i, Val: rv.Index(i).Interface()}
+		}
+		return out, true
+	case reflect.Map:
+		keys := rv.MapKeys()
+		sort.Slice(keys, func(i, j int) bool {
+			return toDisplayString(keys[i].Interface()) < toDisplayString(keys[j].Interface())
+		})
+		out := make([]kvPair, len(keys))
+		for i, k := range keys {
+			out[i] = kvPair{Key: k.Interface(), Val: rv.MapIndex(k).Interface()}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+func isTruthy(v any) bool {
+	if v == nil {
+		return false
+	}
+	switch t := v.(type) {
+	case bool:
+		return t
+	case string:
+		return t != ""
+	case int:
+		return t != 0
+	case int64:
+		return t != 0
+	case float64:
+		return t != 0
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return rv.Len() > 0
+	case reflect.Ptr:
+		return !rv.IsNil()
+	}
+	return true
+}
+
+func toDisplayString(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	case bool:
+		if t {
+			return "true"
+		}
+		return "false"
+	case int:
+		return strconv.Itoa(t)
+	case int64:
+		return strconv.FormatInt(t, 10)
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	default:
+		return fmt.Sprintf("%v", t)
+	}
+}
+
+func toInt(v any) (int, bool) {
+	switch t := v.(type) {
+	case int:
+		return t, true
+	case int64:
+		return int(t), true
+	case float64:
+		return int(t), true
+	}
+	return 0, false
+}
+
+func asNumber(v any) (f float64, isInt bool, i int64, ok bool) {
+	switch t := v.(type) {
+	case int:
+		return float64(t), true, int64(t), true
+	case int64:
+		return float64(t), true, t, true
+	case float64:
+		return t, false, 0, true
+	}
+	return 0, false, 0, false
+}
+
+// --- arithmetic / comparison helpers ---
+
+func numOp(a, b any, op byte, line int) (any, error) {
+	af, aInt, ai, aok := asNumber(a)
+	bf, bInt, bi, bok := asNumber(b)
+	if !aok || !bok {
+		return nil, &TemplateError{Line: line, Msg: fmt.Sprintf("cannot apply %q to non-numeric values", string(op))}
+	}
+	if aInt && bInt {
+		switch op {
+		case '+':
+			return ai + bi, nil
+		case '-':
+			return ai - bi, nil
+		case '*':
+			return ai * bi, nil
+		}
+	}
+	switch op {
+	case '+':
+		return af + bf, nil
+	case '-':
+		return af - bf, nil
+	case '*':
+		return af * bf, nil
+	}
+	return nil, &TemplateError{Line: line, Msg: "unreachable numOp"}
+}
+
+func divOp(a, b any, floor bool, line int) (any, error) {
+	af, _, _, aok := asNumber(a)
+	bf, _, _, bok := asNumber(b)
+	if !aok || !bok {
+		return nil, &TemplateError{Line: line, Msg: "cannot divide non-numeric values"}
+	}
+	if bf == 0 {
+		return nil, &TemplateError{Line: line, Msg: "division by zero"}
+	}
+	if floor {
+		return int64(math.Floor(af / bf)), nil
+	}
+	return af / bf, nil
+}
+
+func modOp(a, b any, line int) (any, error) {
+	_, aInt, ai, aok := asNumber(a)
+	bf, bInt, bi, bok := asNumber(b)
+	if !aok || !bok {
+		return nil, &TemplateError{Line: line, Msg: "cannot compute modulo of non-numeric values"}
+	}
+	if aInt && bInt {
+		if bi == 0 {
+			return nil, &TemplateError{Line: line, Msg: "modulo by zero"}
+		}
+		return ai % bi, nil
+	}
+	if bf == 0 {
+		return nil, &TemplateError{Line: line, Msg: "modulo by zero"}
+	}
+	af, _, _, _ := asNumber(a)
+	return math.Mod(af, bf), nil
+}
+
+func powOp(a, b any, line int) (any, error) {
+	af, aInt, _, aok := asNumber(a)
+	bf, bInt, _, bok := asNumber(b)
+	if !aok || !bok {
+		return nil, &TemplateError{Line: line, Msg: "cannot raise a non-numeric value to a power"}
+	}
+	result := math.Pow(af, bf)
+	if aInt && bInt && result == math.Trunc(result) {
+		return int64(result), nil
+	}
+	return result, nil
+}
+
+func rangeOp(a, b any, line int) (any, error) {
+	ai, aok := toInt(a)
+	bi, bok := toInt(b)
+	if !aok || !bok {
+		return nil, &TemplateError{Line: line, Msg: "range bounds must be numeric"}
+	}
+	var out []any
+	if ai <= bi {
+		for i := ai; i <= bi; i++ {
+			out = append(out, int64(i))
+		}
+	} else {
+		for i := ai; i >= bi; i-- {
+			out = append(out, int64(i))
+		}
+	}
+	return out, nil
+}
+
+func compareOp(op string, a, b any, line int) (any, error) {
+	af, _, _, aok := asNumber(a)
+	bf, _, _, bok := asNumber(b)
+	if aok && bok {
+		switch op {
+		case "<":
+			return af < bf, nil
+		case "<=":
+			return af <= bf, nil
+		case ">":
+			return af > bf, nil
+		case ">=":
+			return af >= bf, nil
+		}
+	}
+	as, aIsStr := a.(string)
+	bs, bIsStr := b.(string)
+	if aIsStr && bIsStr {
+		switch op {
+		case "<":
+			return as < bs, nil
+		case "<=":
+			return as <= bs, nil
+		case ">":
+			return as > bs, nil
+		case ">=":
+			return as >= bs, nil
+		}
+	}
+	return nil, &TemplateError{Line: line, Msg: fmt.Sprintf("cannot compare values of type %T and %T", a, b)}
+}
+
+func deepEqual(a, b any) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	af, _, _, aok := asNumber(a)
+	bf, _, _, bok := asNumber(b)
+	if aok && bok {
+		return af == bf
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+func inOp(a, b any) bool {
+	if bs, ok := b.(string); ok {
+		if as, ok2 := a.(string); ok2 {
+			return strings.Contains(bs, as)
+		}
+		return false
+	}
+	items, ok := iterateSeq(b)
+	if !ok {
+		return false
+	}
+	for _, it := range items {
+		if deepEqual(it.Val, a) {
+			return true
+		}
+	}
+	return false
+}

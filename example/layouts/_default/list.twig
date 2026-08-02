@@ -1,0 +1,14 @@
+{% extends "_base.twig" %}
+
+{% block content %}
+<h1>{{ page.Title }}</h1>
+{{ page.Content }}
+<ul class="post-list">
+{% for p in site.Sections[page.Section] %}
+  <li>
+    <a href="{{ p.URLPath }}">{{ p.Title }}</a>
+    {% if not p.Date.IsZero %}<span class="date">{{ p.Date|date("Jan 2, 2006") }}</span>{% endif %}
+  </li>
+{% endfor %}
+</ul>
+{% endblock %}

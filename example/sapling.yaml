@@ -1,0 +1,4 @@
+title: Sapling
+baseURL: https://example.com
+params:
+  tagline: A Hugo-style generator with Twig templates

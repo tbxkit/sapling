@@ -1,0 +1,4 @@
+title: My Test Site
+baseURL: https://example.com
+params:
+  tagline: A site about testing
