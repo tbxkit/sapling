@@ -9,17 +9,18 @@ import (
 
 // This file exercises the engine's public extension points (AddGlobal,
 // AttrGetter, AddFilter) with generic, package-external fixture types
-// shaped like a storefront's data — store/basket/package/customer —
-// entirely independent of the tebex package's real types. It confirms
-// those extension points are sufficient for an external compatibility
-// layer to be built on top, without the engine ever needing to know what
-// store/basket/package/customer actually are:
+// shaped like a storefront's data — store/basket/package/customer. It
+// confirms those extension points are sufficient for real Tebex API
+// models to be handed straight to the engine:
 //
 //	Sapling engine
 //	      |
-//	compatibility layer (e.g. the tebex package)
-//	      |
-//	store, basket, package, customer, checkout context (simulated here)
+//	Tebex API models — generated OpenAPI SDK types, once one exists
+//	(simulated here by hand)
+//
+// Neither the engine nor tebextheme (which only registers
+// filters/functions such as money/asset/config, never data) ever needs
+// to know what store/basket/package/customer actually are.
 
 // testStore stands in for a storefront's store context: {{ store.name }}.
 type testStore struct {

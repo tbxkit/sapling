@@ -4,29 +4,37 @@ import (
 	"testing"
 
 	"github.com/tbxkit/sapling"
-	"github.com/tbxkit/sapling/tebex"
+	"github.com/tbxkit/sapling/tebextheme"
 )
 
-// This file validates the engine (autoescaping) and the tebex
-// compatibility layer together against template text built directly from
-// confirmed real-theme constructs (a real, in-production Tebex theme's
-// layout/category/checkout/options pages), rather than against synthetic
-// single-feature cases. It only asserts what it actually found, not a
-// wishlist of hoped-for behavior.
+// This file validates the engine (autoescaping, slice syntax, PHP date
+// formatting, numeric-string coercion) and the tebextheme package's
+// filter/function registration together, against template text built
+// directly from confirmed real-theme constructs (a real, in-production
+// Tebex theme's layout/category/checkout/options pages). It only asserts
+// what it actually found, not a wishlist of hoped-for behavior.
 //
-// It deliberately renders through sapling.New + tebex.Register directly,
-// not through ssg.BuildFS: BuildFS currently has no hook for injecting
-// store/basket/package context into a build (it only ever supplies
-// {"theme": cfg}), and adding one is a real API-surface decision rather
-// than something this file's fixtures can settle.
+// Store/basket/package data is passed in as plain maps rather than any
+// package-owned type: neither sapling nor tebextheme owns a Store,
+// Basket, or Package shape — that's a Tebex API model, which belongs to
+// a generated OpenAPI SDK once one exists, not to this engine or its
+// theme-convention helpers. Using plain maps here proves the actual
+// contract directly: the engine renders whatever data an application
+// hands it, and tebextheme only ever touches the filter/function
+// vocabulary (money, asset, config, __, _p), never the data itself.
+//
+// It deliberately renders through sapling.New + tebextheme.Register
+// directly, not through ssg.BuildFS: BuildFS has no hook yet for
+// injecting this kind of context into a build, and adding one is a
+// separate, not-yet-decided piece of work.
 
 // TestRealTheme_LayoutAndCategoryListing mirrors layout.html + category.html:
 // a base layout with a content block, extended by a page that lists
 // packages with name truncation, a struck-through original price behind
 // package.discount.applied, and money-formatted prices — real theme code
 // verbatim uses `{% for package in category.packages %}`; this uses a
-// plain `packages` var instead, since a Category type isn't part of this
-// package's deliberately narrow, evidence-based scope (see tebex/doc.go).
+// plain `packages` var instead, since no Category shape exists to loop
+// over here (that's the future SDK's concern, not this test's).
 func TestRealTheme_LayoutAndCategoryListing(t *testing.T) {
 	loader := sapling.MapLoader{
 		"layout.html": `<!doctype html>
@@ -48,14 +56,18 @@ func TestRealTheme_LayoutAndCategoryListing(t *testing.T) {
 {% endblock %}`,
 	}
 	eng := sapling.New(loader)
-	eng.AddGlobal("store", tebex.Store{Name: "Acme Game Store"})
-	tebex.Register(eng, tebex.Options{})
+	eng.AddGlobal("store", map[string]any{"name": "Acme Game Store"})
+	tebextheme.Register(eng, tebextheme.Options{})
 
 	out := mustRender(t, eng, "category.html", map[string]any{
-		"basket": tebex.Basket{Currency: "USD"},
-		"packages": []tebex.Package{
-			{Name: "Diamond VIP Rank Ultra Supreme Bundle", Price: 9.99, Discount: tebex.Discount{Applied: true, Original: 19.99}},
-			{Name: "Basic Rank", Price: 4.99},
+		"basket": map[string]any{"currency": "USD"},
+		"packages": []map[string]any{
+			{
+				"name":     "Diamond VIP Rank Ultra Supreme Bundle",
+				"price":    9.99,
+				"discount": map[string]any{"applied": true, "original": 19.99},
+			},
+			{"name": "Basic Rank", "price": 4.99},
 		},
 	})
 
@@ -64,7 +76,7 @@ func TestRealTheme_LayoutAndCategoryListing(t *testing.T) {
 	assertContains(t, out, "<del>19.99</del>")
 	assertContains(t, out, "9.99 <small>USD</small>")
 	assertContains(t, out, "Basic Rank")
-	assertNotContains(t, out, "<del>4.99</del>") // no discount on the second package
+	assertNotContains(t, out, "<del>4.99</del>") // no discount key on the second package
 }
 
 // TestRealTheme_CheckoutBasketLoop mirrors checkout.html's basket table:
@@ -81,15 +93,15 @@ func TestRealTheme_CheckoutBasketLoop(t *testing.T) {
 
 	loader := sapling.MapLoader{"checkout.html": tpl}
 	eng := sapling.New(loader)
-	tebex.Register(eng, tebex.Options{})
+	tebextheme.Register(eng, tebextheme.Options{})
 
 	out := mustRender(t, eng, "checkout.html", map[string]any{
-		"basket": tebex.Basket{
-			Currency: "USD",
-			Price:    29.97,
-			Packages: []tebex.Package{
-				{Name: "Sword of Testing", Price: 4.99, Quantity: 3},
-				{Name: "Lifetime VIP (one-time)", Price: 14.99, Quantity: 1, DisableQuantity: true},
+		"basket": map[string]any{
+			"currency": "USD",
+			"price":    29.97,
+			"packages": []map[string]any{
+				{"name": "Sword of Testing", "price": 4.99, "quantity": 3},
+				{"name": "Lifetime VIP (one-time)", "price": 14.99, "quantity": 1, "disableQuantity": true},
 			},
 		},
 	})
@@ -148,17 +160,17 @@ func TestRealTheme_OptionsPageElseifChain(t *testing.T) {
 
 // TestRealTheme_RawCSSAndAutoescapedName mirrors <style>{{ store.css|raw }}</style>
 // alongside a plain {{ store.name }} that contains characters needing
-// escaping — proving autoescaping (default-on, |raw opt-out) and the
-// tebex.Store type compose exactly the way a real layout.html does.
+// escaping — proving autoescaping (default-on, |raw opt-out) works the
+// way a real layout.html needs regardless of what store.* is backed by.
 func TestRealTheme_RawCSSAndAutoescapedName(t *testing.T) {
 	tpl := `<title>{{ store.name }}</title>
 <style>{{ store.css|raw }}</style>`
 
 	loader := sapling.MapLoader{"layout.html": tpl}
 	eng := sapling.New(loader)
-	eng.AddGlobal("store", tebex.Store{
-		Name: `Joe's Shop & Sons`,
-		CSS:  `body { color: red; } /* a & b */`,
+	eng.AddGlobal("store", map[string]any{
+		"name": `Joe's Shop & Sons`,
+		"css":  `body { color: red; } /* a & b */`,
 	})
 
 	out := mustRender(t, eng, "layout.html", nil)
