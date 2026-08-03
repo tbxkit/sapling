@@ -27,7 +27,11 @@ reports everything wrong with the theme at once.`,
   sapling validate --source my-theme`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		report, err := ssg.Validate(validateSource)
+		extend, err := tebexExtend(validateSource)
+		if err != nil {
+			return fmt.Errorf("validate failed: %w", err)
+		}
+		report, err := ssg.Validate(validateSource, extend)
 		if err != nil {
 			return fmt.Errorf("validate failed: %w", err)
 		}

@@ -33,7 +33,11 @@ before spending time on a full build.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		start := time.Now()
-		opts := ssg.Options{Minify: buildMinify, ExtraStatic: tebexExtraStatic()}
+		extend, err := tebexExtend(buildSource)
+		if err != nil {
+			return fmt.Errorf("build failed: %w", err)
+		}
+		opts := ssg.Options{Minify: buildMinify, Extend: extend}
 		if err := ssg.BuildFS(buildSource, afero.NewOsFs(), buildDest, opts); err != nil {
 			return fmt.Errorf("build failed: %w", err)
 		}

@@ -30,6 +30,14 @@ type Options struct {
 	// can inject its own asset bundles (e.g. a Go embed.FS) into a build
 	// without ssg needing to know anything about them.
 	ExtraStatic map[string]fs.FS
+
+	// Extend, if set, is called on the engine BuildFS constructs right
+	// after creation, before anything is rendered — the hook a caller
+	// uses to register additional filters/functions/tags/globals (e.g. a
+	// Tebex compatibility layer) without ssg needing to know what they
+	// are or where they come from. See Validate's extend parameter for
+	// the same hook during validation.
+	Extend func(*sapling.Sapling)
 }
 
 // Build turns a sourceDir (templates/, partials/, static/, sapling.yaml)
@@ -72,6 +80,9 @@ func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) e
 	// in Sapling's own starter-theme layout, or {% include "header_1.html" %}
 	// alongside sibling "category.html" in a flat, real-Tebex-theme export.
 	eng := sapling.New(sapling.NewFilesystemLoader(sourceDir))
+	if opts.Extend != nil {
+		opts.Extend(eng)
+	}
 	for _, name := range names {
 		if err := renderTemplateFS(eng, name, cfg, destFs, destRoot, opts); err != nil {
 			return fmt.Errorf("render %q: %w", name, err)

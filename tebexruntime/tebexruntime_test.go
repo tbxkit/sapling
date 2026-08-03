@@ -1,10 +1,10 @@
-package tebextheme_test
+package tebexruntime_test
 
 import (
 	"io/fs"
 	"testing"
 
-	"github.com/tbxkit/sapling/tebextheme"
+	"github.com/tbxkit/sapling/tebexruntime"
 )
 
 // TestAssets confirms the embedded browser JS runtime is wired up: all
@@ -12,7 +12,7 @@ import (
 func TestAssets(t *testing.T) {
 	want := []string{"tebex-checkout.js", "headless-client.js", "basket.js"}
 
-	assetFS := tebextheme.Assets()
+	assetFS := tebexruntime.Assets()
 
 	entries, err := fs.ReadDir(assetFS, ".")
 	if err != nil {

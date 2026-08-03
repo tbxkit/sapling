@@ -27,7 +27,11 @@ final build (use "sapling build" for that).`,
   sapling serve --source my-theme --port 3000`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := ssg.Serve(serveSource, servePort, ssg.Options{ExtraStatic: tebexExtraStatic()}); err != nil {
+		extend, err := tebexExtend(serveSource)
+		if err != nil {
+			return fmt.Errorf("serve failed: %w", err)
+		}
+		if err := ssg.Serve(serveSource, servePort, ssg.Options{Extend: extend}); err != nil {
 			return fmt.Errorf("serve failed: %w", err)
 		}
 		return nil

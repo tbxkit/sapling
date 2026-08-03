@@ -55,7 +55,14 @@ func (r *Report) OK() bool { return len(r.Issues) == 0 }
 // run surfaces everything wrong with the theme. Nothing is written to
 // disk, and templates are rendered with only the theme's own config as
 // context, matching Build's own limitation (see renderTemplateFS).
-func Validate(sourceDir string) (*Report, error) {
+//
+// extend, if non-nil, is applied to the engine before any template is
+// checked — the same hook BuildFS takes as Options.Extend. Passing the
+// same extend a caller passes to BuildFS (e.g. a Tebex compatibility
+// layer's filter/function registration) keeps Validate's "safe to Build"
+// guarantee true: a template using a filter only extend provides isn't
+// falsely reported as broken.
+func Validate(sourceDir string, extend func(*sapling.Sapling)) (*Report, error) {
 	if err := checkSourceDir(sourceDir); err != nil {
 		return nil, err
 	}
@@ -81,6 +88,9 @@ func Validate(sourceDir string) (*Report, error) {
 	report.Templates = names
 
 	eng := sapling.New(sapling.NewFilesystemLoader(sourceDir))
+	if extend != nil {
+		extend(eng)
+	}
 	for _, name := range names {
 		if err := eng.Render(io.Discard, name, map[string]any{"theme": cfg}); err != nil {
 			report.Issues = append(report.Issues, Issue{Template: name, Err: err})

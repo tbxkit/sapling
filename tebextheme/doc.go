@@ -1,8 +1,11 @@
-// Package tebextheme registers Sapling extensions matching the Twig
-// vocabulary real Tebex themes are written against — the `money` filter
-// and the `asset()`/`config()`/`__()`/`_p()` functions Tebex's own docs
-// document. It is not part of the engine: sapling has no knowledge of
-// this package, and nothing here reaches into sapling's internals.
+// Package tebextheme is compile-time Tebex theme compatibility: the Twig
+// filter/function vocabulary real Tebex themes are written against (the
+// `money` filter and the `asset()`/`config()`/`__()`/`_p()` functions
+// Tebex's own docs document), and understanding schema.json, a real theme
+// export's config-option schema (see LoadSchema), well enough to back
+// config() with a theme's actual declared defaults. It is not part of the
+// engine: sapling has no knowledge of this package, and nothing here
+// reaches into sapling's internals.
 //
 // # What this package is not
 //
@@ -27,9 +30,15 @@
 // actually hosted — is the caller's responsibility, configured through
 // Options.
 //
+// Nor is it a browser runtime: a theme's client-side basket/checkout
+// behavior against a live backend is out of scope for a compiler. See the
+// separate, unwired tebexruntime package if that capability is ever
+// needed by an application built on top of Sapling — nothing here depends
+// on it, and nothing wires it in automatically.
+//
 // # Scope
 //
-// Only the filter/function vocabulary confirmed against Tebex's own
+// The filter/function vocabulary confirmed against Tebex's own
 // documentation and real theme source:
 //
 //   - money: {{ price|money }} -> "1.00" (see MoneyFilter).
@@ -38,30 +47,11 @@
 //   - __(key), _p(str, count): translation lookup / :count substitution
 //     (see TranslateFunc, PluralFunc).
 //
-// Register wires all of these into an engine in one call.
-//
-// # Browser assets
-//
-// Assets() exposes an embedded, vanilla-JS (no build step, no npm
-// dependency) runtime for basket mutations and checkout: see
-// tebextheme/assets/*.js. It exists because a Sapling build is static
-// HTML with no backend of its own, while a real, in-production Tebex
-// theme's own JS (github.com/BuycraftPlugin/webstore-templates) is written
-// against a live, session-aware backend — every basket action there is a
-// same-origin fetch to routes like /checkout/packages/add/{id}/{type},
-// which only exist because a server holding Tebex's private API
-// credentials re-renders Twig on every request. That script cannot run
-// unmodified against a static build, and building the backend it needs
-// would duplicate what a live storefront server does — out of scope for a
-// template engine and static compiler.
-//
-// tebextheme's runtime instead reimplements the same DOM contract that
-// real theme is written against (.product-actions[data-package],
-// .quantity-field, button.open-basket, a.remove, button.checkout, ...)
-// against the public Tebex Headless API, which is designed to be called
-// directly from a browser with only a public store token — no private
-// credentials, no backend required. Checkout itself needs no
-// reimplementation either way: both the classic webstore and this runtime
-// hand off to Tebex's own hosted checkout via Tebex.js
-// (Tebex.checkout.init/launch), unchanged.
+// Register wires all of these into an engine in one call. Separately,
+// LoadSchema reads a real theme's schema.json (author/support metadata
+// plus the header-grouped config options documented at
+// https://docs.tebex.io/developers/templates/schema) and Schema.Defaults
+// flattens it into the id -> default value map ConfigFunc expects — the
+// piece that lets config() reflect an unmodified Tebex theme export's own
+// declared configuration, not just a caller-supplied map.
 package tebextheme

@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/afero"
 
+	"github.com/tbxkit/sapling"
 	"github.com/tbxkit/sapling/ssg"
 )
 
@@ -40,6 +41,49 @@ func TestBuildFSExtraStatic(t *testing.T) {
 	// The theme's own static/ output must still be there too.
 	if exists, _ := afero.Exists(destFs, "/robots.txt"); !exists {
 		t.Error("expected theme's own static/robots.txt to still be copied")
+	}
+}
+
+// TestBuildFSExtend confirms Options.Extend registers additional
+// filters/functions/tags/globals on the engine BuildFS constructs, before
+// any template renders — the generic hook cmd/sapling uses to wire in
+// tebextheme.Register without ssg needing to import tebextheme. shout is a
+// synthetic filter, not anything Tebex-specific: this test only proves the
+// mechanism, not any particular vendor's vocabulary.
+func TestBuildFSExtend(t *testing.T) {
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tpl := "{{ \"hi\"|shout }}"
+	if err := os.WriteFile(filepath.Join(src, "templates", "index.twig"), []byte(tpl), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	shout := func(eng *sapling.Sapling) {
+		eng.AddFilter("shout", func(v any, _ []any) (any, error) {
+			return strings.ToUpper(v.(string)) + "!", nil
+		})
+	}
+
+	fs := afero.NewMemMapFs()
+	opts := ssg.Options{Extend: shout}
+	if err := ssg.BuildFS(src, fs, "/", opts); err != nil {
+		t.Fatalf("BuildFS with Extend: %v", err)
+	}
+
+	home, err := afero.ReadFile(fs, "/index.html")
+	if err != nil {
+		t.Fatalf("read /index.html: %v", err)
+	}
+	if !strings.Contains(string(home), "HI!") {
+		t.Errorf("home page = %q, want it to contain the Extend-registered filter's output HI!", home)
+	}
+
+	// Without Extend, the same template must fail: shout is genuinely
+	// undefined on a bare engine, not silently ignored.
+	if err := ssg.BuildFS(src, afero.NewMemMapFs(), "/", ssg.Options{}); err == nil {
+		t.Error("expected BuildFS without Extend to fail on the undefined shout filter")
 	}
 }
 
