@@ -80,18 +80,17 @@ func (s *devServer) serveFile(c *gin.Context) {
 		urlPath = "/"
 	}
 
-	data, err := afero.ReadFile(fs, urlPath)
-	if err != nil {
-		// "/about/" -> "/about/index.html"; "/about" -> "/about/index.html"
-		candidate := urlPath
-		if path.Ext(candidate) == "" {
-			candidate = path.Join(candidate, "index.html")
-		}
-		data, err = afero.ReadFile(fs, candidate)
-		if err == nil {
-			urlPath = candidate
-		}
+	// BuildFS always writes pretty URLs as "<path>/index.html", so any
+	// request with no file extension (including "/") is directory-like
+	// and maps to its index.html. This has to be decided from the URL
+	// shape up front, not by trying ReadFile(urlPath) first and falling
+	// back on error: afero's MemMapFs happily "reads" a directory path
+	// as a successful, empty file instead of erroring, so an error-based
+	// fallback never triggers and silently serves an empty body.
+	if path.Ext(urlPath) == "" {
+		urlPath = path.Join(urlPath, "index.html")
 	}
+	data, err := afero.ReadFile(fs, urlPath)
 	if err != nil {
 		c.Data(404, "text/plain; charset=utf-8", []byte("404 page not found: "+urlPath))
 		return
