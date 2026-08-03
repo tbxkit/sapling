@@ -9,9 +9,9 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-// Watcher watches a site's content/layouts/static trees (plus its config
-// file) and debounces bursts of filesystem events into a single onChange
-// call, for use by `sapling serve`.
+// Watcher watches a theme's templates/partials/static trees (plus its
+// config file) and debounces bursts of filesystem events into a single
+// onChange call, for use by `sapling serve`.
 type Watcher struct {
 	fsw  *fsnotify.Watcher
 	done chan struct{}

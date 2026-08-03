@@ -14,9 +14,9 @@
     <p>{{ theme.params.tagline }}</p>
     <p>Welcome, {{ customer.name|default("guest") }}. You have {{ basket.items|length }} item(s) in your basket.</p>
     <p class="note">This is a theme skeleton. <code>store</code>, <code>basket</code>,
-    <code>package</code>, and <code>customer</code> are placeholders for context a
-    future Tebex compatibility layer will supply — until then they render
-    as empty/default values, as seen above.</p>
+    <code>package</code>, and <code>customer</code> are placeholders for context the
+    tebex package's types can supply (see tebex/doc.go) — the build here doesn't wire
+    them in, so they render as empty/default values, as seen above.</p>
   </section>
 </main>
 {% include "partials/footer.twig" %}

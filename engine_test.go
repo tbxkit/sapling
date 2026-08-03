@@ -159,8 +159,8 @@ func TestNumericStringCoercion(t *testing.T) {
 	if out := mustRender(t, eng, "cmp.twig", map[string]any{"a": "10", "b": "9"}); out != "true" {
 		t.Errorf(`"10" > "9" = %q, want %q (PHP-style numeric string comparison)`, out, "true")
 	}
-	// A non-numeric string must not be coerced; it still compares (or
-	// fails to) exactly as before this change.
+	// A non-numeric string must not be coerced; it compares (or fails to)
+	// like any other non-numeric value.
 	if out := mustRender(t, eng, "nonNumeric.twig", map[string]any{"n": 5}); out != "false" {
 		t.Errorf(`5 == "abc" = %q, want %q`, out, "false")
 	}

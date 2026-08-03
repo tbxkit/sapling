@@ -7,19 +7,18 @@ import (
 	"github.com/tbxkit/sapling/tebex"
 )
 
-// This file is Phase 4 of the Tebex compatibility work: validating the
-// engine (autoescaping) and the tebex compatibility layer together
-// against template text built directly from confirmed real-theme
-// constructs (a real, in-production Tebex theme's layout/category/
-// checkout/options pages), rather than against synthetic single-feature
-// cases. Its job is to find gaps; it only asserts what it actually found,
-// not a wishlist of hoped-for behavior.
+// This file validates the engine (autoescaping) and the tebex
+// compatibility layer together against template text built directly from
+// confirmed real-theme constructs (a real, in-production Tebex theme's
+// layout/category/checkout/options pages), rather than against synthetic
+// single-feature cases. It only asserts what it actually found, not a
+// wishlist of hoped-for behavior.
 //
 // It deliberately renders through sapling.New + tebex.Register directly,
 // not through ssg.BuildFS: BuildFS currently has no hook for injecting
 // store/basket/package context into a build (it only ever supplies
-// {"theme": cfg}), and adding one is a real API-surface decision, not a
-// confirmed bug this validation pass uncovered — see the phase summary.
+// {"theme": cfg}), and adding one is a real API-surface decision rather
+// than something this file's fixtures can settle.
 
 // TestRealTheme_LayoutAndCategoryListing mirrors layout.html + category.html:
 // a base layout with a content block, extended by a page that lists
@@ -72,9 +71,9 @@ func TestRealTheme_LayoutAndCategoryListing(t *testing.T) {
 // name truncation, a disableQuantity ternary-shaped branch choosing
 // between a flat price and quantity*price, and a final "Pay X" total —
 // all through package.quantity * package.price|money, whose precedence
-// (filter binds tighter than *) is itself one of the compatibility
-// details Phase 1 of the engine work already covers; this just confirms
-// it holds up in a realistic, multi-line template.
+// (filter binds tighter than *) and numeric-string coercion the engine
+// already handles; this just confirms it holds up in a realistic,
+// multi-line template.
 func TestRealTheme_CheckoutBasketLoop(t *testing.T) {
 	tpl := `{% for package in basket.packages %}
 {{ package.name[:20] }}: {% if package.disableQuantity %}{{ package.price|money }}{% else %}{{ package.quantity * package.price|money }}{% endif %} {{ basket.currency }}
@@ -149,8 +148,8 @@ func TestRealTheme_OptionsPageElseifChain(t *testing.T) {
 
 // TestRealTheme_RawCSSAndAutoescapedName mirrors <style>{{ store.css|raw }}</style>
 // alongside a plain {{ store.name }} that contains characters needing
-// escaping — proving Phase 1 (autoescape default-on, |raw opt-out) and
-// Phase 3 (Store type) compose exactly the way a real layout.html does.
+// escaping — proving autoescaping (default-on, |raw opt-out) and the
+// tebex.Store type compose exactly the way a real layout.html does.
 func TestRealTheme_RawCSSAndAutoescapedName(t *testing.T) {
 	tpl := `<title>{{ store.name }}</title>
 <style>{{ store.css|raw }}</style>`

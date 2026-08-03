@@ -7,21 +7,21 @@ import (
 	"github.com/tbxkit/sapling"
 )
 
-// This file simulates how a future Tebex compatibility layer will expose
-// store/basket/package/customer data to templates, entirely through the
-// engine's public extension points (AddGlobal, AttrGetter, AddFilter).
-// None of the types below are known to the sapling package — they exist
-// only here, in a _test.go file, to validate that those extension points
-// are sufficient for the real compatibility layer to be built later
-// without any change to the engine:
+// This file exercises the engine's public extension points (AddGlobal,
+// AttrGetter, AddFilter) with generic, package-external fixture types
+// shaped like a storefront's data — store/basket/package/customer —
+// entirely independent of the tebex package's real types. It confirms
+// those extension points are sufficient for an external compatibility
+// layer to be built on top, without the engine ever needing to know what
+// store/basket/package/customer actually are:
 //
 //	Sapling engine
 //	      |
-//	Tebex compatibility layer   (not built yet)
+//	compatibility layer (e.g. the tebex package)
 //	      |
-//	store, basket, package, customer, checkout context   (simulated here)
+//	store, basket, package, customer, checkout context (simulated here)
 
-// testStore stands in for a future Tebex store context: {{ store.name }}.
+// testStore stands in for a storefront's store context: {{ store.name }}.
 type testStore struct {
 	Name   string
 	Domain string
@@ -129,12 +129,11 @@ func (c testCustomer) GetAttr(name string) (any, bool) {
 	return nil, false
 }
 
-// TestTebexLikeContext_StoreBasketPackage renders the exact shape of
-// template the real Tebex compatibility layer will need to support:
-// store.name, an iterated basket.items, and package.price. store is
-// registered as an engine global (long-lived, one per storefront); basket
-// and package are render vars (per-request data) — mirroring how a real
-// compatibility layer would most plausibly wire these up.
+// TestTebexLikeContext_StoreBasketPackage renders a storefront-shaped
+// template: store.name, an iterated basket.items, and package.price.
+// store is registered as an engine global (long-lived, one per
+// storefront); basket and package are render vars (per-request data) —
+// the same wiring the tebex package's own tests use with its real types.
 func TestTebexLikeContext_StoreBasketPackage(t *testing.T) {
 	tpl := `<h1>{{ store.name }}</h1>
 {% for item in basket.items %}

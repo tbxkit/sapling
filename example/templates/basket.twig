@@ -18,8 +18,9 @@
     </ul>
     <p class="basket-total">Total: {{ basket.total }}</p>
   {% else %}
-    <p class="note">Your basket is empty. This page is a placeholder — a future
-    Tebex compatibility layer will populate <code>basket</code> with real data.</p>
+    <p class="note">Your basket is empty. This page is a placeholder — the build
+    here doesn't wire the tebex package's types in to populate <code>basket</code>
+    with real data.</p>
   {% endif %}
 </main>
 {% include "partials/footer.twig" %}

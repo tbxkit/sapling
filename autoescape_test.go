@@ -54,8 +54,8 @@ func TestAutoescapeExplicitEscapeFilter(t *testing.T) {
 }
 
 // TestWithAutoescapeFalse confirms the engine-wide opt-out restores
-// pre-Phase-1 unescaped output, for non-HTML use (e.g. plain text
-// templates) or engines that want to disable it entirely.
+// unescaped output, for non-HTML use (e.g. plain text templates) or
+// engines that want to disable it entirely.
 func TestWithAutoescapeFalse(t *testing.T) {
 	loader := sapling.MapLoader{"t.twig": `{{ name }}`}
 	eng := sapling.New(loader, sapling.WithAutoescape(false))

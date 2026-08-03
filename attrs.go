@@ -5,8 +5,8 @@ import "reflect"
 // AttrGetter lets a Go value fully own `.name` attribute resolution
 // (bare `obj.name` access) instead of falling back to reflection. This
 // is the intended integration point for external structured data — e.g.
-// a future Tebex compatibility layer's store/basket/package models:
-// implement it once, and the engine never reflects into the type at all.
+// the tebex package's Store/Basket/Package models: implement it once,
+// and the engine never reflects into the type at all.
 //
 // A type implementing AttrGetter also can't be reached around via
 // explicit obj.method(args) call syntax; see evalGetAttr.
