@@ -527,6 +527,22 @@ func asNumber(v any) (f float64, isInt bool, i int64, ok bool) {
 		return float64(t), true, t, true
 	case float64:
 		return t, false, 0, true
+	case string:
+		// PHP/Twig arithmetic and comparison operators loosely coerce
+		// numeric strings into numbers (PHP's "numeric string"
+		// semantics); real Tebex theme code relies on this directly —
+		// checkout.html multiplies an int by exactly the output of a
+		// formatting filter: {{ package.quantity * package.price|money }}.
+		// Only strings that parse in full are coerced (matching PHP 8's
+		// "well-formed numeric string" rule); anything else falls
+		// through and is treated as non-numeric, same as before.
+		s := strings.TrimSpace(t)
+		if iv, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return float64(iv), true, iv, true
+		}
+		if fv, err := strconv.ParseFloat(s, 64); err == nil {
+			return fv, false, 0, true
+		}
 	}
 	return 0, false, 0, false
 }

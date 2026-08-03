@@ -43,6 +43,16 @@
 // engine-wide on/off switch, not Twig's per-file-extension guessing:
 // every real Tebex theme file is HTML, so one flag is enough.
 //
+// # Numeric strings
+//
+// Arithmetic (+ - * / // % **) and comparison (== != < > <= >=) coerce a
+// well-formed numeric string (e.g. "4.99") into a number when the other
+// operand is numeric, matching PHP/Twig's loose "numeric string"
+// semantics — real theme code relies on this directly, multiplying a
+// quantity by the string a formatting filter produces:
+// {{ package.quantity * package.price|money }}. Non-numeric strings are
+// unaffected.
+//
 // # Extension points
 //
 //   - AddFilter / AddTest / AddFunction register a |filter, an `is test`,

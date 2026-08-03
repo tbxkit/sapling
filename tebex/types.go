@@ -1,16 +1,14 @@
 package tebex
 
-import "strconv"
-
-// Money is a monetary amount. The money filter (see functions.go) formats
-// it the way Tebex's own docs document: {{ 1|money }} -> "1.00" — plain
-// 2-decimal formatting, no currency symbol or live conversion.
-type Money float64
-
-// String lets Money print sensibly on its own ({{ package.price }}) even
-// without the money filter, the same way it would via fmt's Stringer
-// fallback in the engine's toDisplayString.
-func (m Money) String() string { return strconv.FormatFloat(float64(m), 'f', 2, 64) }
+// Monetary amounts (Package.Price, Discount.Original, Basket.Price) are
+// plain float64, not a distinct Money type. An earlier version of this
+// package used one; real theme code multiplies a price directly
+// (package.quantity * package.price|money, from checkout.html), and the
+// engine's arithmetic only recognizes int/int64/float64 by exact type —
+// a distinct numeric type is invisible to it. float64 is both simpler
+// and the only choice that actually works against real theme code; see
+// the money filter in functions.go for the {{ price|money }} formatting
+// Tebex's own docs document.
 
 // Image mirrors package.image.url / package.image.borderless, seen
 // wherever a real theme renders a package's artwork, e.g.:
@@ -38,7 +36,7 @@ func (i Image) GetAttr(name string) (any, bool) {
 //	{% if package.discount.applied %}<del>{{ package.discount.original|money }}</del>{% endif %}
 type Discount struct {
 	Applied  bool
-	Original Money
+	Original float64
 }
 
 // GetAttr implements sapling.AttrGetter.
@@ -59,7 +57,7 @@ func (d Discount) GetAttr(name string) (any, bool) {
 type Package struct {
 	ID              int
 	Name            string
-	Price           Money
+	Price           float64
 	Currency        string
 	Image           Image
 	Description     string
@@ -107,7 +105,7 @@ func (p Package) GetAttr(name string) (any, bool) {
 // here — it isn't a shape any observed real theme actually uses.
 type Basket struct {
 	Packages []Package
-	Price    Money
+	Price    float64
 	Currency string
 	Username string
 	IGN      string

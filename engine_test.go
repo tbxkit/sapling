@@ -130,3 +130,41 @@ func TestCoreLanguageFeatures(t *testing.T) {
 		t.Errorf("set.twig = %q", out)
 	}
 }
+
+// TestNumericStringCoercion locks in PHP/Twig's loose "numeric string"
+// arithmetic and comparison semantics: real Tebex theme code multiplies
+// an int directly by the *string* a formatting filter produces —
+// checkout.html's {{ package.quantity * package.price|money }}, where
+// |money returns e.g. "4.99" — and PHP-backed Twig coerces that back
+// into a number rather than erroring, unlike Go's own strict typing.
+// Non-numeric strings must still behave as before (no coercion, no
+// panic, same error/comparison path as any other non-numeric value).
+func TestNumericStringCoercion(t *testing.T) {
+	loader := sapling.MapLoader{
+		"mul.twig":        `{{ qty * price }}`,
+		"eq.twig":         `{{ a == b }}`,
+		"cmp.twig":        `{{ a > b }}`,
+		"nonNumeric.twig": `{{ n == "abc" }}`,
+	}
+	eng := sapling.New(loader)
+
+	if out := mustRender(t, eng, "mul.twig", map[string]any{"qty": 3, "price": "4.99"}); out != "14.97" {
+		t.Errorf("qty(3) * price(%q) = %q, want %q", "4.99", out, "14.97")
+	}
+	if out := mustRender(t, eng, "eq.twig", map[string]any{"a": "04", "b": "4"}); out != "true" {
+		t.Errorf(`"04" == "4" = %q, want %q (PHP-style numeric string equality)`, out, "true")
+	}
+	// "10" > "9" is false lexicographically but true numerically — PHP
+	// (and therefore real Twig) compares numeric strings numerically.
+	if out := mustRender(t, eng, "cmp.twig", map[string]any{"a": "10", "b": "9"}); out != "true" {
+		t.Errorf(`"10" > "9" = %q, want %q (PHP-style numeric string comparison)`, out, "true")
+	}
+	// A non-numeric string must not be coerced; it still compares (or
+	// fails to) exactly as before this change.
+	if out := mustRender(t, eng, "nonNumeric.twig", map[string]any{"n": 5}); out != "false" {
+		t.Errorf(`5 == "abc" = %q, want %q`, out, "false")
+	}
+	if _, err := eng.RenderString("mul.twig", map[string]any{"qty": 3, "price": "not-a-number"}); err == nil {
+		t.Error("expected an error multiplying by a non-numeric string, got nil")
+	}
+}

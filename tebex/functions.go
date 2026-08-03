@@ -10,14 +10,13 @@ import (
 )
 
 // MoneyFilter implements the `money` filter Tebex's own docs document:
-// {{ 1|money }} -> "1.00". It accepts Money, and any of the engine's
-// other numeric value types (float64, int, int64), formatting to 2
-// decimal places — plain formatting only, no currency symbol and no
+// {{ 1|money }} -> "1.00". It accepts any of the engine's numeric value
+// types (float64, int, int64 — see the doc comment on Package.Price for
+// why these are plain numbers, not a distinct Money type), formatting to
+// 2 decimal places — plain formatting only, no currency symbol and no
 // live conversion, since Tebex itself owns that logic.
 func MoneyFilter(v any, _ []any) (any, error) {
 	switch t := v.(type) {
-	case Money:
-		return t.String(), nil
 	case float64:
 		return strconv.FormatFloat(t, 'f', 2, 64), nil
 	case int64:
