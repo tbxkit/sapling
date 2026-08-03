@@ -41,13 +41,25 @@ type Page struct {
 	Params  map[string]any
 	Content string // rendered HTML
 	File    string // path relative to content/
+
+	// twigBody holds the front-matter-stripped source of a .twig content
+	// file, pending a deferred render (it needs `page`/`site` in scope,
+	// which don't exist yet at parse time — see renderTwigContent in
+	// build.go). nil for Markdown pages, whose Content is already final.
+	twigBody *string
 }
 
 // Permalink returns the page's URL path. It exists so templates can use
 // either `page.URLPath` or `page.Permalink()`.
 func (p *Page) Permalink() string { return p.URLPath }
 
-// parsePage parses a single Markdown content file at contentDir/relPath.
+// contentExts are the recognized content file extensions, most-preferred
+// first: sapling is Twig-first, with Markdown as a convenience for
+// prose-heavy pages.
+var contentExts = map[string]bool{".twig": true, ".md": true}
+
+// parsePage parses a single content file (Markdown or Twig) at
+// contentDir/relPath.
 func parsePage(contentDir, relPath string) (*Page, error) {
 	data, err := os.ReadFile(filepath.Join(contentDir, relPath))
 	if err != nil {
@@ -61,9 +73,17 @@ func parsePage(contentDir, relPath string) (*Page, error) {
 		meta = map[string]any{}
 	}
 
-	var buf bytes.Buffer
-	if err := markdown.Convert(body, &buf); err != nil {
-		return nil, err
+	var contentHTML string
+	var twigBody *string
+	if strings.EqualFold(path.Ext(relPath), ".twig") {
+		src := string(body)
+		twigBody = &src // rendered later, once `site` exists; see BuildFS
+	} else {
+		var buf bytes.Buffer
+		if err := markdown.Convert(body, &buf); err != nil {
+			return nil, err
+		}
+		contentHTML = buf.String()
 	}
 
 	relSlash := filepath.ToSlash(relPath)
@@ -107,17 +127,18 @@ func parsePage(contentDir, relPath string) (*Page, error) {
 	weight, _ := toIntAny(meta["weight"])
 
 	return &Page{
-		Title:   title,
-		Date:    parseDate(meta["date"]),
-		Draft:   isTruthyAny(meta["draft"]),
-		Slug:    slugVal,
-		Weight:  weight,
-		Section: section,
-		Kind:    kind,
-		URLPath: urlPath,
-		Params:  meta,
-		Content: buf.String(),
-		File:    relSlash,
+		Title:    title,
+		Date:     parseDate(meta["date"]),
+		Draft:    isTruthyAny(meta["draft"]),
+		Slug:     slugVal,
+		Weight:   weight,
+		Section:  section,
+		Kind:     kind,
+		URLPath:  urlPath,
+		Params:   meta,
+		Content:  contentHTML,
+		File:     relSlash,
+		twigBody: twigBody,
 	}, nil
 }
 

@@ -71,6 +71,20 @@ func TestBuild(t *testing.T) {
 	if !strings.Contains(cafe, "Café Notes") {
 		t.Errorf("cafe-notes page missing expected title, got:\n%s", cafe)
 	}
+
+	// colophon.twig is a Twig content page (not Markdown): its body must
+	// be evaluated with `site` in scope, not dumped as literal text, and
+	// its YAML front matter must not leak into the output.
+	colophon := mustReadFile(t, filepath.Join(dest, "colophon", "index.html"))
+	if !strings.Contains(colophon, "This site has 2 posts") {
+		t.Errorf("twig content page did not evaluate site.Sections, got:\n%s", colophon)
+	}
+	if !strings.Contains(colophon, `newest being "Café Notes"`) {
+		t.Errorf("twig content page did not evaluate site.Sections[\"posts\"][0], got:\n%s", colophon)
+	}
+	if strings.Contains(colophon, "{{") || strings.Contains(colophon, "title: Colophon") {
+		t.Errorf("twig content page leaked raw template syntax or front matter, got:\n%s", colophon)
+	}
 }
 
 // TestBuildFSInMemory exercises BuildFS directly against an in-memory

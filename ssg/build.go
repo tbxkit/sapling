@@ -49,6 +49,9 @@ func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) e
 		return fmt.Errorf("load content: %w", err)
 	}
 	site := buildSite(cfg, pages)
+	if err := renderTwigContent(pages, site); err != nil {
+		return fmt.Errorf("render content: %w", err)
+	}
 
 	if err := destFs.MkdirAll(destRoot, 0o755); err != nil {
 		return err
@@ -99,7 +102,7 @@ func loadPages(contentDir string) ([]*Page, error) {
 			}
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), ".") || filepath.Ext(d.Name()) != ".md" {
+		if strings.HasPrefix(d.Name(), ".") || !contentExts[strings.ToLower(filepath.Ext(d.Name()))] {
 			return nil
 		}
 		rel, err := filepath.Rel(contentDir, p)
@@ -120,6 +123,36 @@ func loadPages(contentDir string) ([]*Page, error) {
 		return nil, err
 	}
 	return pages, nil
+}
+
+// renderTwigContent renders every .twig content page's body now that
+// `site` is fully built, giving it the same `page`/`site` context a
+// layout gets. It mutates p.Content on the shared *Page pointers, which
+// is why it must run before layout rendering — layouts print
+// `page.Content` as-is, whatever the source format was.
+func renderTwigContent(pages []*Page, site *Site) error {
+	loader := sapling.MapLoader{}
+	for _, p := range pages {
+		if p.twigBody != nil {
+			loader[p.File] = *p.twigBody
+		}
+	}
+	if len(loader) == 0 {
+		return nil
+	}
+
+	eng := sapling.New(loader)
+	for _, p := range pages {
+		if p.twigBody == nil {
+			continue
+		}
+		var buf bytes.Buffer
+		if err := eng.Render(&buf, p.File, map[string]any{"page": p, "site": site}); err != nil {
+			return fmt.Errorf("%s: %w", p.File, err)
+		}
+		p.Content = buf.String()
+	}
+	return nil
 }
 
 func renderPageFS(eng *sapling.Sapling, layoutName string, p *Page, site *Site, destFs afero.Fs, destRoot string, opts Options) error {
