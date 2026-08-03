@@ -20,22 +20,38 @@ type Sapling struct {
 	functions map[string]FunctionFunc
 	tags      map[string]TagParser
 	globals   map[string]any
+
+	// autoescape controls whether {{ }} output is HTML-escaped by
+	// default; see WithAutoescape.
+	autoescape bool
 }
 
 // Option configures a Sapling engine at construction time.
 type Option func(*Sapling)
 
+// WithAutoescape sets whether {{ }} output is HTML-escaped by default
+// (true, the default set by New). Real Tebex themes are written against
+// autoescaping being on — they use |raw explicitly wherever a value is
+// meant to be rendered as trusted HTML (e.g. {{ store.css|raw }}) — so
+// disabling it is only useful for non-HTML output (plain text templates,
+// for example) or engines that want to opt out entirely.
+func WithAutoescape(on bool) Option {
+	return func(eng *Sapling) { eng.autoescape = on }
+}
+
 // New creates an engine that loads templates from loader. Builtin
-// filters, tests, and functions are registered by default.
+// filters, tests, and functions are registered by default, and output is
+// autoescaped by default (see WithAutoescape).
 func New(loader Loader, opts ...Option) *Sapling {
 	eng := &Sapling{
-		loader:    loader,
-		cache:     map[string]*compiledTemplate{},
-		filters:   defaultFilters(),
-		tests:     defaultTests(),
-		functions: defaultFunctions(),
-		tags:      map[string]TagParser{},
-		globals:   map[string]any{},
+		loader:     loader,
+		cache:      map[string]*compiledTemplate{},
+		filters:    defaultFilters(),
+		tests:      defaultTests(),
+		functions:  defaultFunctions(),
+		tags:       map[string]TagParser{},
+		globals:    map[string]any{},
+		autoescape: true,
 	}
 	for _, opt := range opts {
 		opt(eng)

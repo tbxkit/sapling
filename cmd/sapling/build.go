@@ -31,7 +31,7 @@ var buildCmd = &cobra.Command{
 }
 
 func init() {
-	buildCmd.Flags().StringVar(&buildSource, "source", ".", "theme project directory (contains templates/, partials/, static/)")
+	buildCmd.Flags().StringVar(&buildSource, "source", ".", "theme project directory: either templates/, partials/, static/ (Sapling's own layout) or a flat directory of a real Tebex theme export (layout.html, index.html, category.html, ...)")
 	buildCmd.Flags().StringVar(&buildDest, "destination", "public", "output directory for the built site")
 	buildCmd.Flags().BoolVar(&buildMinify, "minify", true, "minify rendered HTML/CSS/JS output")
 }

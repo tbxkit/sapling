@@ -36,9 +36,9 @@ func defaultFilters() map[string]FilterFunc {
 		"last":       filterLast,
 		"slice":      filterSlice,
 		"date":       filterDate,
-		"escape":     func(v any, a []any) (any, error) { return html.EscapeString(toDisplayString(v)), nil },
-		"e":          func(v any, a []any) (any, error) { return html.EscapeString(toDisplayString(v)), nil },
-		"raw":        func(v any, a []any) (any, error) { return v, nil },
+		"escape":     func(v any, a []any) (any, error) { return safeHTML(html.EscapeString(toDisplayString(v))), nil },
+		"e":          func(v any, a []any) (any, error) { return safeHTML(html.EscapeString(toDisplayString(v))), nil },
+		"raw":        func(v any, a []any) (any, error) { return safeHTML(toDisplayString(v)), nil },
 		"json_encode": func(v any, a []any) (any, error) {
 			b, err := json.Marshal(v)
 			if err != nil {

@@ -32,6 +32,17 @@
 // one. {% include ... only %} drops render vars and local scope for the
 // included template but engine globals remain visible, matching Twig.
 //
+// # Autoescaping
+//
+// {{ }} output is HTML-escaped by default, matching real Tebex themes,
+// which are written assuming this and use |raw wherever a value is
+// already-trusted HTML (e.g. {{ store.css|raw }}). |escape / |e also mark
+// their result as safe so it isn't escaped a second time when printed. An
+// engine can opt out entirely with WithAutoescape(false) — useful for
+// non-HTML output such as plain-text templates. This is a single
+// engine-wide on/off switch, not Twig's per-file-extension guessing:
+// every real Tebex theme file is HTML, so one flag is enough.
+//
 // # Extension points
 //
 //   - AddFilter / AddTest / AddFunction register a |filter, an `is test`,

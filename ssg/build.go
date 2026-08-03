@@ -39,10 +39,9 @@ func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) e
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	templatesDir := filepath.Join(sourceDir, "templates")
 	staticDir := filepath.Join(sourceDir, "static")
 
-	names, err := discoverTemplates(templatesDir)
+	names, err := discoverTemplates(sourceDir)
 	if err != nil {
 		return fmt.Errorf("discover templates: %w", err)
 	}
@@ -51,9 +50,11 @@ func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) e
 		return err
 	}
 
-	// The loader root is the theme root (not templatesDir), so
-	// {% include "partials/header.twig" %} resolves alongside
-	// "templates/index.twig".
+	// The loader root is always the theme root, so both conventions
+	// discoverTemplates supports resolve extends/include correctly:
+	// {% include "partials/header.twig" %} alongside "templates/index.twig"
+	// in Sapling's own starter-theme layout, or {% include "header_1.html" %}
+	// alongside sibling "category.html" in a flat, real-Tebex-theme export.
 	eng := sapling.New(sapling.NewFilesystemLoader(sourceDir))
 	for _, name := range names {
 		if err := renderTemplateFS(eng, name, cfg, destFs, destRoot, opts); err != nil {
@@ -68,38 +69,72 @@ func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) e
 	return nil
 }
 
-// discoverTemplates walks templatesDir for .twig files, returning their
-// names relative to templatesDir's parent (e.g. "templates/basket.twig")
-// — directly usable as both the sapling engine's template name (whose
-// loader root is the theme root) and outputPathForTemplate's input.
-func discoverTemplates(templatesDir string) ([]string, error) {
-	info, err := os.Stat(templatesDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("%s does not exist", templatesDir)
+// discoverTemplates finds a theme's page templates, supporting two
+// on-disk conventions:
+//
+//   - Sapling's own starter-theme layout (see example/): a templates/
+//     subdirectory holds every routable page; partials/ (not walked
+//     here — it's only ever reached via {% include %}) holds includes.
+//   - A real Tebex theme export: a flat directory where page and
+//     non-page files sit as siblings — layout.html, index.html,
+//     category.html, header_1.html, module.*.html, etc., all in one
+//     directory, with no templates/ subdirectory at all.
+//
+// discoverTemplates picks whichever convention the theme actually uses
+// (templates/ present -> first convention, absent -> flat) rather than
+// requiring the caller to say which. Either way, returned names are
+// relative to sourceDir and directly usable as both the engine's
+// template name (loader root is always sourceDir) and
+// outputPathForTemplate's input.
+//
+// layout.* and module.*.* files are discovered (so {% extends %}/
+// {% include %} can still reach them) but never returned as their own
+// page — matching Tebex's own docs, which call out layout.html and
+// module.*.html specifically as non-public templates. Any other
+// discovered file is treated as a routable page; a real theme's
+// include-only partials (header_1.html and similar) aren't otherwise
+// distinguishable from pages by name alone, so — like Tebex's own docs —
+// this doesn't try to guess beyond that documented pair. A static
+// compile of such a file just renders in isolation, which is a known,
+// acceptable limitation of statically compiling a normally-dynamic
+// storefront.
+func discoverTemplates(sourceDir string) ([]string, error) {
+	walkRoot := filepath.Join(sourceDir, "templates")
+	if info, err := os.Stat(walkRoot); err != nil || !info.IsDir() {
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
 		}
-		return nil, err
+		walkRoot = sourceDir
 	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("%s is not a directory", templatesDir)
-	}
+	flat := walkRoot == sourceDir
 
-	themeRoot := filepath.Dir(templatesDir)
 	var names []string
-	err = filepath.WalkDir(templatesDir, func(p string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if strings.HasPrefix(d.Name(), ".") && p != templatesDir {
+			if p == walkRoot {
+				return nil
+			}
+			if strings.HasPrefix(d.Name(), ".") {
 				return filepath.SkipDir
+			}
+			// In flat mode there's no templates/partials/static split,
+			// so skip sourceDir's other known non-page directories
+			// explicitly instead of walking into them.
+			if flat {
+				switch d.Name() {
+				case "partials", "static", "schemas", "themes":
+					return filepath.SkipDir
+				}
 			}
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), ".") || strings.ToLower(filepath.Ext(d.Name())) != ".twig" {
+		if strings.HasPrefix(d.Name(), ".") || !isTemplateExt(d.Name()) || isNonPageTemplate(d.Name()) {
 			return nil
 		}
-		rel, err := filepath.Rel(themeRoot, p)
+		rel, err := filepath.Rel(sourceDir, p)
 		if err != nil {
 			return err
 		}
@@ -110,6 +145,25 @@ func discoverTemplates(templatesDir string) ([]string, error) {
 		return nil, err
 	}
 	return names, nil
+}
+
+// isTemplateExt reports whether name's extension marks it as a Twig
+// template — ".twig" (Sapling's own convention) or ".html" (the
+// extension real Tebex theme exports use for Twig-flavored markup).
+func isTemplateExt(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".twig", ".html":
+		return true
+	}
+	return false
+}
+
+// isNonPageTemplate reports whether name is one of the two file-name
+// patterns Tebex's own docs call out as non-public: the theme's single
+// layout file, or a module partial.
+func isNonPageTemplate(name string) bool {
+	stem := strings.TrimSuffix(name, filepath.Ext(name))
+	return stem == "layout" || strings.HasPrefix(name, "module.")
 }
 
 // renderTemplateFS renders one top-level theme template (e.g.
@@ -139,12 +193,15 @@ func renderTemplateFS(eng *sapling.Sapling, name string, cfg *Config, destFs afe
 }
 
 // outputPathForTemplate maps a template name (relative to the theme
-// root, e.g. "templates/basket.twig") to a pretty-URL output path:
-// "<destRoot>/basket/index.html". "templates/index.twig" maps to
-// "<destRoot>/index.html", and nested template paths are preserved
-// ("templates/legal/terms.twig" -> "<destRoot>/legal/terms/index.html").
+// root, e.g. "templates/basket.twig" or, for a flat real-Tebex-theme
+// layout, "category.html") to a pretty-URL output path:
+// "<destRoot>/basket/index.html" or "<destRoot>/category/index.html".
+// An "index" name maps to "<destRoot>/index.html", and nested template
+// paths are preserved ("templates/legal/terms.twig" ->
+// "<destRoot>/legal/terms/index.html").
 func outputPathForTemplate(destRoot, name string) string {
-	rel := strings.TrimSuffix(strings.TrimPrefix(name, "templates/"), ".twig")
+	rel := strings.TrimPrefix(name, "templates/")
+	rel = strings.TrimSuffix(rel, filepath.Ext(rel))
 	if rel == "index" {
 		return path.Join(destRoot, "index.html")
 	}

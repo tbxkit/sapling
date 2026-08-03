@@ -144,7 +144,10 @@ func (st *execState) evalParentCall() (any, error) {
 	if err := childSt.execNodes(next.node.Body); err != nil {
 		return nil, err
 	}
-	return buf.String(), nil
+	// The parent block's own {{ }} expressions already went through this
+	// same autoescaping pass, so this must not be escaped a second time
+	// when the call site prints it (see execState.display).
+	return safeHTML(buf.String()), nil
 }
 
 func (st *execState) evalFuncCall(t *FuncCallExpr) (any, error) {
@@ -332,9 +335,14 @@ type macroValue struct {
 	node *MacroNode
 }
 
-func (mv *macroValue) call(args []any, named map[string]any) (string, error) {
+// call renders the macro's body and returns it as safeHTML: the body's
+// own {{ }} expressions already went through this same autoescaping pass
+// (see execState.display), so the result must not be escaped a second
+// time when the call site prints it — the same reasoning Twig applies to
+// macro output.
+func (mv *macroValue) call(args []any, named map[string]any) (any, error) {
 	sc := newScope(nil)
-	paramSt := &execState{eng: mv.eng, out: discardWriter{}, scope: sc}
+	paramSt := &execState{eng: mv.eng, out: discardWriter{}, scope: sc, autoescape: mv.eng.autoescape}
 	for i, p := range mv.node.Params {
 		if named != nil {
 			if nv, ok := named[p.Name]; ok {
@@ -355,11 +363,11 @@ func (mv *macroValue) call(args []any, named map[string]any) (string, error) {
 		sc.set(p.Name, v)
 	}
 	var buf strings.Builder
-	bodySt := &execState{eng: mv.eng, out: &buf, scope: sc}
+	bodySt := &execState{eng: mv.eng, out: &buf, scope: sc, autoescape: mv.eng.autoescape}
 	if err := bodySt.execNodes(mv.node.Body); err != nil {
 		return "", err
 	}
-	return buf.String(), nil
+	return safeHTML(buf.String()), nil
 }
 
 // --- method calls (explicit obj.method(args) call syntax) ---
@@ -466,10 +474,21 @@ func isTruthy(v any) bool {
 	return true
 }
 
+// safeHTML marks a string as already safe to write into HTML output
+// without further escaping — the result of the `raw` or `escape`/`e`
+// filters. PrintNode's autoescaping (see exec.go) checks for this type
+// directly; every other filter/operator treats it as a plain string via
+// toDisplayString's unwrap below, so e.g. `x|raw|upper` still works (the
+// safety marker just doesn't survive past that point, matching the
+// simple, non-context-aware autoescaping model this engine implements).
+type safeHTML string
+
 func toDisplayString(v any) string {
 	switch t := v.(type) {
 	case nil:
 		return ""
+	case safeHTML:
+		return string(t)
 	case string:
 		return t
 	case bool:

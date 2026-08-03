@@ -20,6 +20,6 @@ var serveCmd = &cobra.Command{
 }
 
 func init() {
-	serveCmd.Flags().StringVar(&serveSource, "source", ".", "theme project directory (contains templates/, partials/, static/)")
+	serveCmd.Flags().StringVar(&serveSource, "source", ".", "theme project directory: either templates/, partials/, static/ (Sapling's own layout) or a flat directory of a real Tebex theme export (layout.html, index.html, category.html, ...)")
 	serveCmd.Flags().IntVar(&servePort, "port", 8080, "port to serve on")
 }

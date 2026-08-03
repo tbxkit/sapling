@@ -71,6 +71,64 @@ func TestBuildFSInMemory(t *testing.T) {
 	}
 }
 
+// TestBuildFlatTebexLayout builds ssg/testdata/flat-site, a fixture
+// shaped like a real Tebex theme export: a flat directory (no templates/
+// subdirectory) mixing page files (index.html, category.html) with
+// Tebex's own documented non-public files (layout.html, which every page
+// extends, and module.example.html) — all using the .html extension real
+// Tebex themes use, not .twig.
+func TestBuildFlatTebexLayout(t *testing.T) {
+	fs := afero.NewMemMapFs()
+	if err := ssg.BuildFS(filepath.Join("testdata", "flat-site"), fs, "/", ssg.Options{}); err != nil {
+		t.Fatalf("BuildFS: %v", err)
+	}
+
+	home, err := afero.ReadFile(fs, "/index.html")
+	if err != nil {
+		t.Fatalf("read /index.html: %v", err)
+	}
+	if !strings.Contains(string(home), "Flat Test Theme") {
+		t.Errorf("home page missing theme name, got:\n%s", home)
+	}
+	if !strings.Contains(string(home), "site-header") {
+		t.Errorf("home page missing layout.html's included header_1.html, got:\n%s", home)
+	}
+	if !strings.Contains(string(home), "A flat, real-Tebex-theme-shaped fixture") {
+		t.Errorf("home page missing its own block content, got:\n%s", home)
+	}
+
+	category, err := afero.ReadFile(fs, "/category/index.html")
+	if err != nil {
+		t.Fatalf("read /category/index.html: %v", err)
+	}
+	if !strings.Contains(string(category), "Category page") {
+		t.Errorf("category page missing its own block content, got:\n%s", category)
+	}
+	if !strings.Contains(string(category), "site-header") {
+		t.Errorf("category page missing layout.html's included header_1.html, got:\n%s", category)
+	}
+
+	// layout.html and module.example.html are Tebex's own documented
+	// non-public files: reachable via extends/include (proven above by
+	// index.html and category.html both pulling in layout.html), but
+	// never emitted as a standalone page of their own.
+	if exists, _ := afero.Exists(fs, "/layout/index.html"); exists {
+		t.Error("layout.html must not be rendered as its own standalone page")
+	}
+	if exists, _ := afero.DirExists(fs, "/module.example"); exists {
+		t.Error("module.example.html must not be rendered as its own standalone page")
+	}
+
+	// header_1.html has no Tebex-documented non-public naming convention
+	// (unlike layout.html/module.*.html), so it's discovered as a page
+	// like any other file and rendered standalone too. This is a known,
+	// accepted limitation of statically compiling a normally-dynamic
+	// storefront — see discoverTemplates' doc comment — not a bug.
+	if exists, _ := afero.Exists(fs, "/header_1/index.html"); !exists {
+		t.Error("expected header_1.html to still be discovered as a page (documented limitation)")
+	}
+}
+
 // TestMinifyReducesSize builds the same fixture site with and without
 // minification and checks the minified output is meaningfully smaller,
 // for both a rendered template and a copied static asset.

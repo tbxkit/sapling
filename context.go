@@ -62,11 +62,12 @@ type blockFrame struct {
 // where to write, the current variable scope, and (if inside a block) the
 // inheritance frame used by parent().
 type execState struct {
-	eng   *Sapling
-	out   io.Writer
-	scope *scope
-	frame *blockFrame
-	plan  *renderPlan
+	eng        *Sapling
+	out        io.Writer
+	scope      *scope
+	frame      *blockFrame
+	plan       *renderPlan
+	autoescape bool
 }
 
 func (st *execState) withScope(sc *scope) *execState {

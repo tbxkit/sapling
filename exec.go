@@ -2,6 +2,7 @@ package sapling
 
 import (
 	"errors"
+	"html"
 	"io"
 )
 
@@ -26,7 +27,7 @@ func (eng *Sapling) renderNamed(name string, vars map[string]any, out io.Writer)
 		return err
 	}
 	root := plan.chain[0]
-	st := &execState{eng: eng, out: out, scope: newScope(root.localScope), plan: plan}
+	st := &execState{eng: eng, out: out, scope: newScope(root.localScope), plan: plan, autoescape: eng.autoescape}
 	return st.execNodes(root.tmpl.Body)
 }
 
@@ -50,7 +51,7 @@ func (st *execState) execNode(n Node) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.WriteString(st.out, toDisplayString(v))
+		_, err = io.WriteString(st.out, st.display(v))
 		return err
 
 	case *IfNode:
@@ -100,6 +101,21 @@ func (st *execState) execNode(n Node) error {
 		}
 		return &TemplateError{Msg: "unsupported node type in exec"}
 	}
+}
+
+// display renders v the way {{ }} does: safeHTML (from |raw or
+// |escape/|e) is written verbatim, since it's already known-safe; every
+// other value is HTML-escaped when the engine's autoescape is on, and
+// passed through as plain text otherwise.
+func (st *execState) display(v any) string {
+	if sh, ok := v.(safeHTML); ok {
+		return string(sh)
+	}
+	s := toDisplayString(v)
+	if st.autoescape {
+		return html.EscapeString(s)
+	}
+	return s
 }
 
 func (st *execState) execBlock(t *BlockNode) error {
