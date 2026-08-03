@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	toml "github.com/pelletier/go-toml/v2"
-	"gopkg.in/yaml.v3"
+	yaml "go.yaml.in/yaml/v3"
 )
 
 // splitFrontMatter separates a content file's front matter from its body.
