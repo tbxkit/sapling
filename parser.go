@@ -16,13 +16,15 @@ type compiledTemplate struct {
 	Body    []Node
 }
 
-// compile lexes and parses template source into a compiledTemplate.
-func compile(name, src string) (*compiledTemplate, error) {
+// compile lexes and parses template source into a compiledTemplate. eng
+// supplies any custom tags registered via AddTag; built-in tags parse
+// without needing it.
+func compile(eng *Sapling, name, src string) (*compiledTemplate, error) {
 	toks, err := lex(name, src)
 	if err != nil {
 		return nil, err
 	}
-	p := &parser{name: name, toks: toks}
+	p := &parser{eng: eng, name: name, toks: toks}
 	body, stop, err := p.parseNodes()
 	if err != nil {
 		return nil, err
@@ -73,6 +75,7 @@ func collectDefs(nodes []Node, blocks map[string]*BlockNode, macros map[string]*
 }
 
 type parser struct {
+	eng  *Sapling
 	name string
 	toks []token
 	pos  int
@@ -227,6 +230,11 @@ func (p *parser) parseTag(tagTok token) (Node, error) {
 	case "include":
 		return p.parseInclude(line)
 	default:
+		if p.eng != nil {
+			if tp, ok := p.eng.tags[tagTok.val]; ok {
+				return tp.Parse(&TagContext{p: p})
+			}
+		}
 		return nil, p.errorf(line, "unknown tag %q", tagTok.val)
 	}
 }

@@ -24,8 +24,9 @@ type renderPlan struct {
 
 // buildRenderPlan resolves name's extends chain (if any) and `use`
 // pull-ins, and prepares each level's local scope by executing its
-// top-level set/import/from statements against globalScope.
-func (eng *Sapling) buildRenderPlan(name string, globalScope *scope) (*renderPlan, error) {
+// top-level set/import/from statements against renderScope (engine
+// globals plus this render's vars — see renderNamed).
+func (eng *Sapling) buildRenderPlan(name string, renderScope *scope) (*renderPlan, error) {
 	entry, err := eng.getCompiled(name)
 	if err != nil {
 		return nil, err
@@ -43,7 +44,7 @@ func (eng *Sapling) buildRenderPlan(name string, globalScope *scope) (*renderPla
 		if cur.Extends == nil {
 			break
 		}
-		parentName, err := eng.evalStaticString(cur.Extends, globalScope)
+		parentName, err := eng.evalStaticString(cur.Extends, renderScope)
 		if err != nil {
 			return nil, err
 		}
@@ -58,7 +59,7 @@ func (eng *Sapling) buildRenderPlan(name string, globalScope *scope) (*renderPla
 	for _, ct := range chain {
 		level := &templateLevel{tmpl: ct, effectiveBlocks: map[string]*BlockNode{}}
 		for _, u := range ct.Uses {
-			usedName, err := eng.evalStaticString(u.Template, globalScope)
+			usedName, err := eng.evalStaticString(u.Template, renderScope)
 			if err != nil {
 				return nil, err
 			}
@@ -80,7 +81,7 @@ func (eng *Sapling) buildRenderPlan(name string, globalScope *scope) (*renderPla
 	// length 1 is common and there is no cross-level dependency required
 	// (each level only executes its own top-level set/import/from).
 	for _, level := range plan.chain {
-		sc := newScope(globalScope)
+		sc := newScope(renderScope)
 		st := &execState{eng: eng, out: discardWriter{}, scope: sc, plan: plan}
 		for _, n := range level.tmpl.Body {
 			switch n.(type) {
@@ -105,10 +106,11 @@ func (eng *Sapling) buildRenderPlan(name string, globalScope *scope) (*renderPla
 }
 
 // evalStaticString evaluates an expression (typically a string literal)
-// used in extends/use/import/include target position, against a
-// context that only has globals available.
-func (eng *Sapling) evalStaticString(e Expr, globalScope *scope) (string, error) {
-	st := &execState{eng: eng, out: discardWriter{}, scope: newScope(globalScope)}
+// used in extends/use/import/include target position, against a context
+// that only has renderScope (engine globals plus render vars) available
+// — no template-local variables exist yet at this point.
+func (eng *Sapling) evalStaticString(e Expr, renderScope *scope) (string, error) {
+	st := &execState{eng: eng, out: discardWriter{}, scope: newScope(renderScope)}
 	v, err := st.eval(e)
 	if err != nil {
 		return "", err

@@ -5,15 +5,23 @@ import (
 	"io"
 )
 
-// renderNamed resolves name's inheritance chain and renders it to out with
-// vars as the top-level context. It is the shared entrypoint used by both
-// Sapling.Render and {% include %}.
+// renderNamed resolves name's inheritance chain and renders it to out.
+// The scope chain has, outermost first: engine globals (AddGlobal), then
+// vars (this call's render-specific variables), then each template's own
+// local scope (set/import/from, block/loop bodies). A name defined at an
+// inner level always shadows the same name at an outer one — see the
+// package doc for the full priority rule. It is the shared entrypoint
+// used by both Sapling.Render and {% include %}.
 func (eng *Sapling) renderNamed(name string, vars map[string]any, out io.Writer) error {
-	globalScope := newScope(nil)
-	for k, v := range vars {
-		globalScope.set(k, v)
+	globals := newScope(nil)
+	for k, v := range eng.globals {
+		globals.set(k, v)
 	}
-	plan, err := eng.buildRenderPlan(name, globalScope)
+	renderScope := newScope(globals)
+	for k, v := range vars {
+		renderScope.set(k, v)
+	}
+	plan, err := eng.buildRenderPlan(name, renderScope)
 	if err != nil {
 		return err
 	}
@@ -87,6 +95,9 @@ func (st *execState) execNode(n Node) error {
 		return st.execInclude(t)
 
 	default:
+		if en, ok := n.(ExecutableNode); ok {
+			return en.Exec(&RenderContext{st: st})
+		}
 		return &TemplateError{Msg: "unsupported node type in exec"}
 	}
 }

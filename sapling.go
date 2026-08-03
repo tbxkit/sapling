@@ -1,8 +1,3 @@
-// Package sapling is a Twig-flavored template engine: extends/block
-// inheritance, horizontal reuse (use), macros with import/from, filters,
-// tests, and the usual control flow. It is the rendering core behind the
-// sapling static site generator (see the ssg subpackage), but works
-// standalone for any Go program that wants Twig-style templates.
 package sapling
 
 import (
@@ -12,8 +7,8 @@ import (
 )
 
 // Sapling is a template engine instance: a Loader plus a cache of parsed
-// templates and the registered filters/tests/functions available to
-// every template it renders.
+// templates and the registered filters/tests/functions/tags/globals
+// available to every template it renders.
 type Sapling struct {
 	loader Loader
 
@@ -23,6 +18,8 @@ type Sapling struct {
 	filters   map[string]FilterFunc
 	tests     map[string]TestFunc
 	functions map[string]FunctionFunc
+	tags      map[string]TagParser
+	globals   map[string]any
 }
 
 // Option configures a Sapling engine at construction time.
@@ -37,6 +34,8 @@ func New(loader Loader, opts ...Option) *Sapling {
 		filters:   defaultFilters(),
 		tests:     defaultTests(),
 		functions: defaultFunctions(),
+		tags:      map[string]TagParser{},
+		globals:   map[string]any{},
 	}
 	for _, opt := range opts {
 		opt(eng)
@@ -94,7 +93,7 @@ func (eng *Sapling) getCompiled(name string) (*compiledTemplate, error) {
 	if err != nil {
 		return nil, err
 	}
-	ct, err = compile(name, string(src))
+	ct, err = compile(eng, name, string(src))
 	if err != nil {
 		return nil, err
 	}

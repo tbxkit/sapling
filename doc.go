@@ -1,0 +1,50 @@
+// Package sapling is a Twig-flavored template engine: extends/block
+// inheritance, horizontal reuse (use), macros with import/from, filters,
+// tests, and the usual control flow. It works standalone in any Go
+// program that wants Twig-style templates; the ssg subpackage is one
+// consumer of it, not the other way around.
+//
+// The engine has no knowledge of any specific data model — no store,
+// basket, package, or anything Tebex-specific. It only knows the generic
+// vocabulary listed below. A compatibility layer for a particular data
+// source (Tebex or otherwise) is expected to be built entirely on top of
+// these extension points, in a separate package.
+//
+// # Rendering pipeline
+//
+// A template source string is lexed (lexer.go) into tokens, parsed
+// (parser.go) into an AST (ast.go), and cached as a *compiledTemplate.
+// Rendering resolves the template's extends/use chain into a renderPlan
+// (module.go), then walks the AST evaluating expressions (eval.go) and
+// executing statements (exec.go) against an execState.
+//
+// # Context and scope priority
+//
+// Every render sees a three-tier scope chain, outermost first:
+//
+//  1. Engine globals, registered once via AddGlobal and shared by every
+//     render.
+//  2. Render vars, the map passed to Render/RenderString for this call.
+//  3. Local scope: each template's own top-level set/import/from, plus
+//     nested block and for-loop bodies.
+//
+// A name defined at an inner level shadows the same name at an outer
+// one. {% include ... only %} drops render vars and local scope for the
+// included template but engine globals remain visible, matching Twig.
+//
+// # Extension points
+//
+//   - AddFilter / AddTest / AddFunction register a |filter, an `is test`,
+//     or a bare function(), respectively.
+//   - AddGlobal registers a value visible to every template (§ above).
+//   - AddTag registers a custom {% tagname %} statement via the
+//     TagParser/TagContext/ExecutableNode/RenderContext types, without
+//     touching the parser or executor for built-in tags.
+//   - AttrGetter lets an external type fully own `obj.name` attribute
+//     resolution instead of the default reflection-based field/method
+//     lookup, and — since it takes over resolution entirely — also
+//     blocks arbitrary obj.method(args) call-syntax reflection on that
+//     type. This is the recommended shape for structured external data.
+//   - Loader resolves a template name to its source; FilesystemLoader and
+//     MapLoader are the two built-in implementations.
+package sapling

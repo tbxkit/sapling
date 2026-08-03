@@ -112,6 +112,12 @@ func (st *execState) evalGetAttr(t *GetAttrExpr) (any, error) {
 			}
 			return mv.call(args, named)
 		}
+		if _, ok := obj.(AttrGetter); ok {
+			// A type that opts into controlling its own attribute
+			// exposure can't be reached around via reflection: it
+			// exposes attributes, not arbitrary callable methods.
+			return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("cannot call method %q: %T only exposes attributes, not methods", name, obj)}
+		}
 		return callMethod(obj, name, args, t.Line)
 	}
 	attr, err := st.eval(t.Attr)
@@ -356,87 +362,7 @@ func (mv *macroValue) call(args []any, named map[string]any) (string, error) {
 	return buf.String(), nil
 }
 
-// --- attribute / method resolution ---
-
-func resolveAttr(obj any, attr any) (any, bool) {
-	if obj == nil || attr == nil {
-		return nil, false
-	}
-	rv := reflect.ValueOf(obj)
-	if rv.Kind() == reflect.Map {
-		return mapIndex(rv, attr)
-	}
-	if name, ok := attr.(string); ok {
-		if m := rv.MethodByName(name); m.IsValid() && m.Type().NumIn() == 0 && m.Type().NumOut() >= 1 {
-			out := m.Call(nil)
-			return out[0].Interface(), true
-		}
-	}
-	for rv.Kind() == reflect.Ptr {
-		if rv.IsNil() {
-			return nil, false
-		}
-		rv = rv.Elem()
-	}
-	switch rv.Kind() {
-	case reflect.Map:
-		return mapIndex(rv, attr)
-	case reflect.Struct:
-		name, ok := attr.(string)
-		if !ok {
-			return nil, false
-		}
-		f := rv.FieldByName(name)
-		if f.IsValid() && f.CanInterface() {
-			return f.Interface(), true
-		}
-		return nil, false
-	case reflect.Slice, reflect.Array:
-		idx, ok := toInt(attr)
-		if !ok || idx < 0 || idx >= rv.Len() {
-			return nil, false
-		}
-		return rv.Index(idx).Interface(), true
-	case reflect.String:
-		idx, ok := toInt(attr)
-		if !ok || idx < 0 || idx >= rv.Len() {
-			return nil, false
-		}
-		return string(rv.String()[idx]), true
-	}
-	return nil, false
-}
-
-func mapIndex(rv reflect.Value, attr any) (any, bool) {
-	keyType := rv.Type().Key()
-	av := reflect.ValueOf(attr)
-	var attrVal reflect.Value
-	switch {
-	case av.Type().AssignableTo(keyType):
-		attrVal = av
-	case av.Type().ConvertibleTo(keyType) && isNumericKind(av.Kind()) == isNumericKind(keyType.Kind()):
-		attrVal = av.Convert(keyType)
-	case keyType.Kind() == reflect.String:
-		attrVal = reflect.ValueOf(toDisplayString(attr))
-	default:
-		return nil, false
-	}
-	v := rv.MapIndex(attrVal)
-	if !v.IsValid() {
-		return nil, false
-	}
-	return v.Interface(), true
-}
-
-func isNumericKind(k reflect.Kind) bool {
-	switch k {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
-		reflect.Float32, reflect.Float64:
-		return true
-	}
-	return false
-}
+// --- method calls (explicit obj.method(args) call syntax) ---
 
 func callMethod(obj any, name string, args []any, line int) (any, error) {
 	if obj == nil {
