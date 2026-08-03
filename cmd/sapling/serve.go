@@ -17,9 +17,8 @@ var serveCmd = &cobra.Command{
 	Use:     "serve",
 	Aliases: []string{"dev"},
 	Short:   "Preview a theme locally with live reload",
-	Long: `Serve a theme on a local HTTP server, rebuilding it in memory and pushing a
-live-reload signal to your browser whenever a template, config, or static
-file changes.
+	Long: `Serve a theme on a local HTTP server, rebuilding it in memory and reloading
+your browser whenever a template, config, or static file changes.
 
 Output is never minified in this mode, and nothing is written to disk -
 serve is for previewing a theme while you edit it, not for producing the

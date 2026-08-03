@@ -21,11 +21,8 @@ silently break) a build, without writing any output: an invalid config
 file, templates that fail to parse, missing include/extends/use targets,
 and circular template inheritance.
 
-It runs every page template through the same rendering pipeline as
-"sapling build", but - unlike build - keeps checking after the first
-problem, so a single run can report everything wrong with the theme at
-once. Nothing is validated about your Go toolchain or environment; this
-only looks at the theme's own files.`,
+Unlike build, it keeps checking after the first problem, so a single run
+reports everything wrong with the theme at once.`,
 	Example: `  sapling validate
   sapling validate --source my-theme`,
 	Args: cobra.NoArgs,
@@ -36,10 +33,8 @@ only looks at the theme's own files.`,
 		}
 		printReport(cmd.OutOrStdout(), validateSource, report)
 		if !report.OK() {
-			// The report above already explains every problem found, so
-			// returning an error here would just make main print a
-			// redundant one-line duplicate. Exit non-zero directly
-			// instead - this also makes the command CI-friendly.
+			// Report above already explains every problem; avoid a
+			// redundant duplicate error line from main.
 			os.Exit(1)
 		}
 		return nil

@@ -8,8 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// version reports the CLI's version. It defaults to "dev" for a plain
-// `go build`/`go run`; release builds inject the real value with:
+// version is the CLI version, injected at build time via:
 //
 //	go build -ldflags "-X main.version=1.2.3" ./cmd/sapling
 var version = "dev"
@@ -20,12 +19,9 @@ var rootCmd = &cobra.Command{
 	Version: version,
 	Long: `Sapling compiles a Tebex Twig storefront theme into static HTML.
 
-Point it at a theme project - a templates/, partials/, and static/
-directory (Sapling's own layout) or a flat directory of a real Tebex
-theme export (layout.html, index.html, category.html, ...) - plus an
-optional sapling.{yaml,yml,toml,json} config file, and it renders every
-page template to a self-contained output directory ready to preview or
-host as a static site.
+Point it at a theme project directory and an optional config file, and it
+renders every page template into a self-contained output directory ready
+to preview or host as a static site.
 
 Where to start:
 
@@ -39,12 +35,8 @@ Run "sapling <command> --help" for details and examples for any command.`,
   sapling serve --source my-theme`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
-	// No positional args at the root; typos should surface as an
-	// "unknown command" error rather than being silently ignored. This
-	// only takes effect because RunE below makes the root Runnable() -
-	// Cobra skips Args validation entirely for a non-runnable command
-	// and just shows help instead, which would otherwise let
-	// "sapling frobnicate" exit 0.
+	// RunE below makes the root runnable, so Cobra still validates
+	// instead of silently accepting an unknown subcommand.
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return cmd.Help()

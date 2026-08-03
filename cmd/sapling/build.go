@@ -10,9 +10,7 @@ import (
 	"github.com/tbxkit/sapling/ssg"
 )
 
-const sourceFlagHelp = `theme project directory: either templates/, partials/, static/ ` +
-	`(Sapling's own layout) or a flat directory of a real Tebex theme export ` +
-	`(layout.html, index.html, category.html, ...)`
+const sourceFlagHelp = "theme project directory (templates/partials/static layout, or a flat theme export)"
 
 var (
 	buildSource string
@@ -26,11 +24,6 @@ var buildCmd = &cobra.Command{
 	Short:   "Compile a theme into static HTML",
 	Long: `Compile a theme's templates into a directory of static HTML, CSS, and JS
 ready to host anywhere.
-
-Every page template is rendered once, wrapped in Sapling's own Tebex-
-compatible functions and filters, and written under the destination
-directory using pretty URLs (e.g. templates/basket.twig becomes
-basket/index.html). The theme's static/ directory is copied alongside it.
 
 Run "sapling validate" first if you want to catch template problems
 before spending time on a full build.`,
