@@ -9,13 +9,6 @@ type Template struct {
 	Content io.Reader
 }
 
-// StringTemplate is a convenience Template backed by an in-memory string,
-// most useful for tests and MapLoader.
-type StringTemplate struct {
-	Name    string
-	Content string
-}
-
 // Loader resolves a template name to its source. Names are
 // engine-defined (e.g. "partials/header.twig") and are what
 // extends/use/import/from/include reference.

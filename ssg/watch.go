@@ -9,10 +9,10 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-// Watcher watches a theme's templates/partials/static trees (plus its
+// watcher watches a theme's templates/partials/static trees (plus its
 // config file) and debounces bursts of filesystem events into a single
 // onChange call, for use by `sapling serve`.
-type Watcher struct {
+type watcher struct {
 	fsw  *fsnotify.Watcher
 	done chan struct{}
 }
@@ -23,7 +23,7 @@ const watchDebounce = 150 * time.Millisecond
 // subtrees (recursively) plus sourceDir itself (for the config file).
 // onChange is called, from a background goroutine, at most once per
 // debounce window of filesystem activity.
-func Watch(sourceDir string, onChange func()) (*Watcher, error) {
+func watch(sourceDir string, onChange func()) (*watcher, error) {
 	fsw, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
@@ -40,18 +40,18 @@ func Watch(sourceDir string, onChange func()) (*Watcher, error) {
 		}
 	}
 
-	w := &Watcher{fsw: fsw, done: make(chan struct{})}
+	w := &watcher{fsw: fsw, done: make(chan struct{})}
 	go w.loop(onChange)
 	return w, nil
 }
 
 // Close stops the watcher.
-func (w *Watcher) Close() error {
+func (w *watcher) Close() error {
 	close(w.done)
 	return w.fsw.Close()
 }
 
-func (w *Watcher) loop(onChange func()) {
+func (w *watcher) loop(onChange func()) {
 	var timer *time.Timer
 	for {
 		select {

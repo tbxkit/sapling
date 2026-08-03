@@ -10,9 +10,9 @@ import (
 type compiledTemplate struct {
 	Name    string
 	Extends Expr
-	Uses    []*UseNode
-	Blocks  map[string]*BlockNode
-	Macros  map[string]*MacroNode
+	Uses    []*useNode
+	Blocks  map[string]*blockNode
+	Macros  map[string]*macroNode
 	Body    []Node
 }
 
@@ -35,18 +35,18 @@ func compile(eng *Sapling, name, src string) (*compiledTemplate, error) {
 
 	ct := &compiledTemplate{
 		Name:   name,
-		Blocks: map[string]*BlockNode{},
-		Macros: map[string]*MacroNode{},
+		Blocks: map[string]*blockNode{},
+		Macros: map[string]*macroNode{},
 		Body:   body,
 	}
 	for _, n := range body {
 		switch t := n.(type) {
-		case *ExtendsNode:
+		case *extendsNode:
 			if ct.Extends != nil {
 				return nil, p.errorf(t.Line, "a template can only extend one parent")
 			}
 			ct.Extends = t.Parent
-		case *UseNode:
+		case *useNode:
 			ct.Uses = append(ct.Uses, t)
 		}
 	}
@@ -54,20 +54,20 @@ func compile(eng *Sapling, name, src string) (*compiledTemplate, error) {
 	return ct, nil
 }
 
-func collectDefs(nodes []Node, blocks map[string]*BlockNode, macros map[string]*MacroNode) {
+func collectDefs(nodes []Node, blocks map[string]*blockNode, macros map[string]*macroNode) {
 	for _, n := range nodes {
 		switch t := n.(type) {
-		case *BlockNode:
+		case *blockNode:
 			blocks[t.Name] = t
 			collectDefs(t.Body, blocks, macros)
-		case *MacroNode:
+		case *macroNode:
 			macros[t.Name] = t
-		case *IfNode:
+		case *ifNode:
 			for _, b := range t.Branches {
 				collectDefs(b.Body, blocks, macros)
 			}
 			collectDefs(t.Else, blocks, macros)
-		case *ForNode:
+		case *forNode:
 			collectDefs(t.Body, blocks, macros)
 			collectDefs(t.Else, blocks, macros)
 		}
@@ -167,7 +167,7 @@ func (p *parser) parseNodes(stopTags ...string) ([]Node, string, error) {
 			return nodes, "", nil
 		case tokText:
 			p.advance()
-			nodes = append(nodes, &TextNode{baseNode{t.line}, t.val})
+			nodes = append(nodes, &textNode{baseNode{t.line}, t.val})
 		case tokVarStart:
 			p.advance()
 			expr, err := p.parseExpression()
@@ -183,7 +183,7 @@ func (p *parser) parseNodes(stopTags ...string) ([]Node, string, error) {
 			}(); err != nil {
 				return nil, "", err
 			}
-			nodes = append(nodes, &PrintNode{baseNode{t.line}, expr})
+			nodes = append(nodes, &printNode{baseNode{t.line}, expr})
 		case tokBlockStart:
 			p.advance()
 			tagTok, err := p.expectKind(tokName, "tag name")
@@ -251,7 +251,7 @@ func (p *parser) parseIf(line int) (Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &IfNode{baseNode: baseNode{line}, Branches: []IfBranch{{Cond: cond, Body: body}}}
+	n := &ifNode{baseNode: baseNode{line}, Branches: []ifBranch{{Cond: cond, Body: body}}}
 	for stop == "elseif" {
 		c, err := p.parseExpression()
 		if err != nil {
@@ -264,7 +264,7 @@ func (p *parser) parseIf(line int) (Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		n.Branches = append(n.Branches, IfBranch{Cond: c, Body: b})
+		n.Branches = append(n.Branches, ifBranch{Cond: c, Body: b})
 		stop = s2
 	}
 	if stop == "else" {
@@ -312,7 +312,7 @@ func (p *parser) parseFor(line int) (Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &ForNode{baseNode: baseNode{line}, KeyName: keyName, ValName: valName, Seq: seq, Body: body}
+	n := &forNode{baseNode: baseNode{line}, KeyName: keyName, ValName: valName, Seq: seq, Body: body}
 	if stop == "else" {
 		if err := p.expectBlockEnd(); err != nil {
 			return nil, err
@@ -349,7 +349,7 @@ func (p *parser) parseBlock(line int) (Node, error) {
 	if err := p.expectBlockEnd(); err != nil {
 		return nil, err
 	}
-	return &BlockNode{baseNode: baseNode{line}, Name: name, Body: body}, nil
+	return &blockNode{baseNode: baseNode{line}, Name: name, Body: body}, nil
 }
 
 func (p *parser) parseExtends(line int) (Node, error) {
@@ -360,7 +360,7 @@ func (p *parser) parseExtends(line int) (Node, error) {
 	if err := p.expectBlockEnd(); err != nil {
 		return nil, err
 	}
-	return &ExtendsNode{baseNode: baseNode{line}, Parent: parent}, nil
+	return &extendsNode{baseNode: baseNode{line}, Parent: parent}, nil
 }
 
 func (p *parser) parseUse(line int) (Node, error) {
@@ -368,7 +368,7 @@ func (p *parser) parseUse(line int) (Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &UseNode{baseNode: baseNode{line}, Template: tmpl}
+	n := &useNode{baseNode: baseNode{line}, Template: tmpl}
 	if p.isName("with") {
 		p.advance()
 		for {
@@ -383,7 +383,7 @@ func (p *parser) parseUse(line int) (Node, error) {
 			if err != nil {
 				return nil, err
 			}
-			n.Aliases = append(n.Aliases, UseAlias{From: from, To: to})
+			n.Aliases = append(n.Aliases, useAlias{From: from, To: to})
 			if p.isPunct(",") {
 				p.advance()
 				continue
@@ -412,7 +412,7 @@ func (p *parser) parseImport(line int) (Node, error) {
 	if err := p.expectBlockEnd(); err != nil {
 		return nil, err
 	}
-	return &ImportNode{baseNode: baseNode{line}, Template: tmpl, Alias: alias}, nil
+	return &importNode{baseNode: baseNode{line}, Template: tmpl, Alias: alias}, nil
 }
 
 func (p *parser) parseFrom(line int) (Node, error) {
@@ -423,7 +423,7 @@ func (p *parser) parseFrom(line int) (Node, error) {
 	if err := p.expectKeyword("import"); err != nil {
 		return nil, err
 	}
-	n := &FromNode{baseNode: baseNode{line}, Template: tmpl}
+	n := &fromNode{baseNode: baseNode{line}, Template: tmpl}
 	for {
 		name, err := p.expectName()
 		if err != nil {
@@ -437,7 +437,7 @@ func (p *parser) parseFrom(line int) (Node, error) {
 				return nil, err
 			}
 		}
-		n.Imports = append(n.Imports, FromImport{Name: name, Alias: alias})
+		n.Imports = append(n.Imports, fromImport{Name: name, Alias: alias})
 		if p.isPunct(",") {
 			p.advance()
 			continue
@@ -458,7 +458,7 @@ func (p *parser) parseMacro(line int) (Node, error) {
 	if err := p.expectPunct("("); err != nil {
 		return nil, err
 	}
-	var params []MacroParam
+	var params []macroParam
 	for !p.isPunct(")") {
 		pname, err := p.expectName()
 		if err != nil {
@@ -472,7 +472,7 @@ func (p *parser) parseMacro(line int) (Node, error) {
 				return nil, err
 			}
 		}
-		params = append(params, MacroParam{Name: pname, Default: def})
+		params = append(params, macroParam{Name: pname, Default: def})
 		if p.isPunct(",") {
 			p.advance()
 			continue
@@ -495,7 +495,7 @@ func (p *parser) parseMacro(line int) (Node, error) {
 	if err := p.expectBlockEnd(); err != nil {
 		return nil, err
 	}
-	return &MacroNode{baseNode: baseNode{line}, Name: name, Params: params, Body: body}, nil
+	return &macroNode{baseNode: baseNode{line}, Name: name, Params: params, Body: body}, nil
 }
 
 func (p *parser) parseSet(line int) (Node, error) {
@@ -519,7 +519,7 @@ func (p *parser) parseSet(line int) (Node, error) {
 	if err := p.expectBlockEnd(); err != nil {
 		return nil, err
 	}
-	return &SetNode{baseNode: baseNode{line}, Name: name, Expr: val}, nil
+	return &setNode{baseNode: baseNode{line}, Name: name, Expr: val}, nil
 }
 
 func (p *parser) parseInclude(line int) (Node, error) {
@@ -527,7 +527,7 @@ func (p *parser) parseInclude(line int) (Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &IncludeNode{baseNode: baseNode{line}, Template: tmpl}
+	n := &includeNode{baseNode: baseNode{line}, Template: tmpl}
 	for {
 		switch {
 		case p.isName("with"):
@@ -573,7 +573,7 @@ func (p *parser) parseConditional() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &ConditionalExpr{baseExpr{line}, cond, nil, no}, nil
+		return &conditionalExpr{baseExpr{line}, cond, nil, no}, nil
 	}
 	if p.isOp("?") {
 		line := p.cur().line
@@ -585,7 +585,7 @@ func (p *parser) parseConditional() (Expr, error) {
 			if err != nil {
 				return nil, err
 			}
-			return &ConditionalExpr{baseExpr{line}, cond, nil, no}, nil
+			return &conditionalExpr{baseExpr{line}, cond, nil, no}, nil
 		}
 		yes, err := p.parseConditional()
 		if err != nil {
@@ -599,7 +599,7 @@ func (p *parser) parseConditional() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &ConditionalExpr{baseExpr{line}, cond, yes, no}, nil
+		return &conditionalExpr{baseExpr{line}, cond, yes, no}, nil
 	}
 	return cond, nil
 }
@@ -616,7 +616,7 @@ func (p *parser) parseNullCoalesce() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = &BinaryExpr{baseExpr{line}, "??", left, right}
+		left = &binaryExpr{baseExpr{line}, "??", left, right}
 	}
 	return left, nil
 }
@@ -633,7 +633,7 @@ func (p *parser) parseOr() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = &BinaryExpr{baseExpr{line}, "or", left, right}
+		left = &binaryExpr{baseExpr{line}, "or", left, right}
 	}
 	return left, nil
 }
@@ -650,7 +650,7 @@ func (p *parser) parseAnd() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = &BinaryExpr{baseExpr{line}, "and", left, right}
+		left = &binaryExpr{baseExpr{line}, "and", left, right}
 	}
 	return left, nil
 }
@@ -663,7 +663,7 @@ func (p *parser) parseNot() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &UnaryExpr{baseExpr{line}, "not", e}, nil
+		return &unaryExpr{baseExpr{line}, "not", e}, nil
 	}
 	return p.parseComparison()
 }
@@ -683,7 +683,7 @@ func (p *parser) parseComparison() (Expr, error) {
 			if err != nil {
 				return nil, err
 			}
-			left = &BinaryExpr{baseExpr{line}, op, left, right}
+			left = &binaryExpr{baseExpr{line}, op, left, right}
 			continue
 		}
 		if p.isName("not") {
@@ -695,7 +695,7 @@ func (p *parser) parseComparison() (Expr, error) {
 				if err != nil {
 					return nil, err
 				}
-				left = &BinaryExpr{baseExpr{line}, "not in", left, right}
+				left = &binaryExpr{baseExpr{line}, "not in", left, right}
 				continue
 			}
 			p.pos = save
@@ -706,7 +706,7 @@ func (p *parser) parseComparison() (Expr, error) {
 			if err != nil {
 				return nil, err
 			}
-			left = &BinaryExpr{baseExpr{line}, "in", left, right}
+			left = &binaryExpr{baseExpr{line}, "in", left, right}
 			continue
 		}
 		if p.isName("is") {
@@ -740,7 +740,7 @@ func (p *parser) parseIs(node Expr) (Expr, error) {
 			return nil, err
 		}
 	}
-	return &TestExpr{baseExpr{line}, node, name, args, negated}, nil
+	return &testExpr{baseExpr{line}, node, name, args, negated}, nil
 }
 
 func (p *parser) parseRange() (Expr, error) {
@@ -755,7 +755,7 @@ func (p *parser) parseRange() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &BinaryExpr{baseExpr{line}, "..", left, right}, nil
+		return &binaryExpr{baseExpr{line}, "..", left, right}, nil
 	}
 	return left, nil
 }
@@ -772,7 +772,7 @@ func (p *parser) parseConcat() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = &BinaryExpr{baseExpr{line}, "~", left, right}
+		left = &binaryExpr{baseExpr{line}, "~", left, right}
 	}
 	return left, nil
 }
@@ -789,7 +789,7 @@ func (p *parser) parseAdditive() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = &BinaryExpr{baseExpr{line}, op, left, right}
+		left = &binaryExpr{baseExpr{line}, op, left, right}
 	}
 	return left, nil
 }
@@ -806,7 +806,7 @@ func (p *parser) parseMultiplicative() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = &BinaryExpr{baseExpr{line}, op, left, right}
+		left = &binaryExpr{baseExpr{line}, op, left, right}
 	}
 	return left, nil
 }
@@ -819,7 +819,7 @@ func (p *parser) parseUnary() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &UnaryExpr{baseExpr{line}, op, e}, nil
+		return &unaryExpr{baseExpr{line}, op, e}, nil
 	}
 	return p.parsePower()
 }
@@ -832,11 +832,16 @@ func (p *parser) parsePower() (Expr, error) {
 	if p.isOp("**") {
 		line := p.cur().line
 		p.advance()
-		right, err := p.parsePower()
+		// The right operand goes through parseUnary, not parsePower
+		// directly, so a signed exponent (2 ** -1) parses: parseUnary
+		// consumes a leading -/+ if present, and falls through to
+		// parsePower otherwise — which is what keeps ** right-associative
+		// (2 ** 3 ** 2 == 2 ** (3 ** 2)) for the common unsigned case.
+		right, err := p.parseUnary()
 		if err != nil {
 			return nil, err
 		}
-		return &BinaryExpr{baseExpr{line}, "**", left, right}, nil
+		return &binaryExpr{baseExpr{line}, "**", left, right}, nil
 	}
 	return left, nil
 }
@@ -855,7 +860,7 @@ func (p *parser) parsePostfix() (Expr, error) {
 			if err != nil {
 				return nil, err
 			}
-			ga := &GetAttrExpr{baseExpr: baseExpr{line}, Node: node, Attr: &LiteralExpr{baseExpr{line}, attrName}}
+			ga := &getAttrExpr{baseExpr: baseExpr{line}, Node: node, Attr: &literalExpr{baseExpr{line}, attrName}}
 			if p.isPunct("(") {
 				args, named, err := p.parseArgs(true)
 				if err != nil {
@@ -886,7 +891,7 @@ func (p *parser) parsePostfix() (Expr, error) {
 					return nil, err
 				}
 			}
-			node = &FilterExpr{baseExpr{line}, node, name, args}
+			node = &filterExpr{baseExpr{line}, node, name, args}
 		default:
 			return node, nil
 		}
@@ -899,7 +904,7 @@ func (p *parser) parsePostfix() (Expr, error) {
 // syntax is desugared into the existing `slice` filter (equivalent to
 // `node|slice(start, length)`) rather than a new AST/eval path, so runtime
 // behavior — including the string-vs-sequence handling — is exactly what
-// FilterExpr("slice") already does. The second slice operand is a length,
+// filterExpr("slice") already does. The second slice operand is a length,
 // matching Twig's own `[start:length]` notation (e.g. `name[:20]` keeps the
 // first 20 elements), not an end index.
 func (p *parser) parseIndexOrSlice(node Expr) (Expr, error) {
@@ -918,7 +923,7 @@ func (p *parser) parseIndexOrSlice(node Expr) (Expr, error) {
 	if p.isPunct(":") {
 		p.advance()
 		if start == nil {
-			start = &LiteralExpr{baseExpr{line}, int64(0)}
+			start = &literalExpr{baseExpr{line}, int64(0)}
 		}
 		args := []Expr{start}
 		if !p.isPunct("]") {
@@ -931,7 +936,7 @@ func (p *parser) parseIndexOrSlice(node Expr) (Expr, error) {
 		if err := p.expectPunct("]"); err != nil {
 			return nil, err
 		}
-		return &FilterExpr{baseExpr{line}, node, "slice", args}, nil
+		return &filterExpr{baseExpr{line}, node, "slice", args}, nil
 	}
 
 	if start == nil {
@@ -940,7 +945,7 @@ func (p *parser) parseIndexOrSlice(node Expr) (Expr, error) {
 	if err := p.expectPunct("]"); err != nil {
 		return nil, err
 	}
-	return &GetAttrExpr{baseExpr: baseExpr{line}, Node: node, Attr: start}, nil
+	return &getAttrExpr{baseExpr: baseExpr{line}, Node: node, Attr: start}, nil
 }
 
 // parseArgs parses a parenthesized, comma-separated argument list. When
@@ -992,27 +997,27 @@ func (p *parser) parsePrimary() (Expr, error) {
 			if err != nil {
 				return nil, p.errorf(t.line, "invalid number %q", t.val)
 			}
-			return &LiteralExpr{baseExpr{t.line}, f}, nil
+			return &literalExpr{baseExpr{t.line}, f}, nil
 		}
 		i, err := strconv.ParseInt(t.val, 10, 64)
 		if err != nil {
 			return nil, p.errorf(t.line, "invalid number %q", t.val)
 		}
-		return &LiteralExpr{baseExpr{t.line}, i}, nil
+		return &literalExpr{baseExpr{t.line}, i}, nil
 	case tokString:
 		p.advance()
-		return &LiteralExpr{baseExpr{t.line}, t.val}, nil
+		return &literalExpr{baseExpr{t.line}, t.val}, nil
 	case tokName:
 		switch t.val {
 		case "true", "True":
 			p.advance()
-			return &LiteralExpr{baseExpr{t.line}, true}, nil
+			return &literalExpr{baseExpr{t.line}, true}, nil
 		case "false", "False":
 			p.advance()
-			return &LiteralExpr{baseExpr{t.line}, false}, nil
+			return &literalExpr{baseExpr{t.line}, false}, nil
 		case "null", "none", "None", "Null":
 			p.advance()
-			return &LiteralExpr{baseExpr{t.line}, nil}, nil
+			return &literalExpr{baseExpr{t.line}, nil}, nil
 		}
 		p.advance()
 		if t.val == "parent" && p.isPunct("(") {
@@ -1020,16 +1025,16 @@ func (p *parser) parsePrimary() (Expr, error) {
 			if err := p.expectPunct(")"); err != nil {
 				return nil, err
 			}
-			return &ParentCallExpr{baseExpr{t.line}}, nil
+			return &parentCallExpr{baseExpr{t.line}}, nil
 		}
 		if p.isPunct("(") {
 			args, _, err := p.parseArgs(false)
 			if err != nil {
 				return nil, err
 			}
-			return &FuncCallExpr{baseExpr{t.line}, t.val, args}, nil
+			return &funcCallExpr{baseExpr{t.line}, t.val, args}, nil
 		}
-		return &NameExpr{baseExpr{t.line}, t.val}, nil
+		return &nameExpr{baseExpr{t.line}, t.val}, nil
 	case tokPunctuation:
 		switch t.val {
 		case "(":
@@ -1070,21 +1075,21 @@ func (p *parser) parseArrayLiteral() (Expr, error) {
 	if err := p.expectPunct("]"); err != nil {
 		return nil, err
 	}
-	return &ArrayExpr{baseExpr{line}, items}, nil
+	return &arrayExpr{baseExpr{line}, items}, nil
 }
 
 func (p *parser) parseHashLiteral() (Expr, error) {
 	line := p.cur().line
 	p.advance() // {
-	h := &HashExpr{baseExpr: baseExpr{line}}
+	h := &hashExpr{baseExpr: baseExpr{line}}
 	for !p.isPunct("}") {
 		var key Expr
 		if p.cur().kind == tokName {
 			kt := p.advance()
-			key = &LiteralExpr{baseExpr{kt.line}, kt.val}
+			key = &literalExpr{baseExpr{kt.line}, kt.val}
 		} else if p.cur().kind == tokString {
 			kt := p.advance()
-			key = &LiteralExpr{baseExpr{kt.line}, kt.val}
+			key = &literalExpr{baseExpr{kt.line}, kt.val}
 		} else {
 			k, err := p.parseExpression()
 			if err != nil {

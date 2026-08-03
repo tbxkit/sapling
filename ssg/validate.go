@@ -48,7 +48,8 @@ func (r *Report) OK() bool { return len(r.Issues) == 0 }
 // Validate checks a theme project for problems that would prevent (or
 // silently degrade) a build: an invalid config file, templates that fail
 // to lex/parse, missing include/extends/use targets, circular
-// inheritance, and any other render-time error. It exercises the exact
+// inheritance, two templates that would render to the same output path,
+// and any other render-time error. It exercises the exact
 // same discovery and render pipeline as BuildFS, so anything Validate
 // accepts is safe to Build — but unlike BuildFS, it doesn't stop at the
 // first problem: it keeps checking every discovered template so a single
@@ -86,6 +87,10 @@ func Validate(sourceDir string, extend func(*sapling.Sapling)) (*Report, error) 
 		return nil, fmt.Errorf("discover templates: %w", err)
 	}
 	report.Templates = names
+
+	if err := checkDuplicateOutputs("/", names); err != nil {
+		report.Issues = append(report.Issues, Issue{Err: err})
+	}
 
 	eng := sapling.New(sapling.NewFilesystemLoader(sourceDir))
 	if extend != nil {

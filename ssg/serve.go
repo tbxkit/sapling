@@ -33,7 +33,7 @@ func Serve(sourceDir string, port int, opts Options) error {
 		return fmt.Errorf("initial build failed: %w", err)
 	}
 
-	watcher, err := Watch(sourceDir, func() {
+	watcher, err := watch(sourceDir, func() {
 		if err := s.rebuild(); err != nil {
 			fmt.Fprintf(os.Stderr, "sapling: rebuild failed: %v\n", err)
 			return

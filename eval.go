@@ -12,14 +12,14 @@ import (
 // eval evaluates an expression against the current scope/block frame.
 func (st *execState) eval(e Expr) (any, error) {
 	switch t := e.(type) {
-	case *LiteralExpr:
+	case *literalExpr:
 		return t.Value, nil
-	case *NameExpr:
+	case *nameExpr:
 		v, _ := st.scope.get(t.Name)
 		return v, nil
-	case *GetAttrExpr:
+	case *getAttrExpr:
 		return st.evalGetAttr(t)
-	case *ArrayExpr:
+	case *arrayExpr:
 		items := make([]any, len(t.Items))
 		for i, it := range t.Items {
 			v, err := st.eval(it)
@@ -29,7 +29,7 @@ func (st *execState) eval(e Expr) (any, error) {
 			items[i] = v
 		}
 		return items, nil
-	case *HashExpr:
+	case *hashExpr:
 		m := map[string]any{}
 		for i, k := range t.Keys {
 			kv, err := st.eval(k)
@@ -47,11 +47,11 @@ func (st *execState) eval(e Expr) (any, error) {
 			m[key] = v
 		}
 		return m, nil
-	case *BinaryExpr:
+	case *binaryExpr:
 		return st.evalBinary(t)
-	case *UnaryExpr:
+	case *unaryExpr:
 		return st.evalUnary(t)
-	case *ConditionalExpr:
+	case *conditionalExpr:
 		cond, err := st.eval(t.Cond)
 		if err != nil {
 			return nil, err
@@ -63,27 +63,27 @@ func (st *execState) eval(e Expr) (any, error) {
 			return cond, nil
 		}
 		return st.eval(t.No)
-	case *FilterExpr:
+	case *filterExpr:
 		return st.evalFilter(t)
-	case *TestExpr:
+	case *testExpr:
 		return st.evalTest(t)
-	case *FuncCallExpr:
+	case *funcCallExpr:
 		return st.evalFuncCall(t)
-	case *ParentCallExpr:
+	case *parentCallExpr:
 		return st.evalParentCall()
 	default:
 		return nil, &TemplateError{Line: e.exprLine(), Msg: fmt.Sprintf("unsupported expression %T", e)}
 	}
 }
 
-func (st *execState) evalGetAttr(t *GetAttrExpr) (any, error) {
+func (st *execState) evalGetAttr(t *getAttrExpr) (any, error) {
 	obj, err := st.eval(t.Node)
 	if err != nil {
 		return nil, err
 	}
 	if t.IsCall {
 		name := ""
-		if lit, ok := t.Attr.(*LiteralExpr); ok {
+		if lit, ok := t.Attr.(*literalExpr); ok {
 			name, _ = lit.Value.(string)
 		}
 		args := make([]any, len(t.Args))
@@ -150,7 +150,7 @@ func (st *execState) evalParentCall() (any, error) {
 	return safeHTML(buf.String()), nil
 }
 
-func (st *execState) evalFuncCall(t *FuncCallExpr) (any, error) {
+func (st *execState) evalFuncCall(t *funcCallExpr) (any, error) {
 	if v, ok := st.scope.get(t.Name); ok {
 		if mv, ok := v.(*macroValue); ok {
 			args := make([]any, len(t.Args))
@@ -179,7 +179,7 @@ func (st *execState) evalFuncCall(t *FuncCallExpr) (any, error) {
 	return fn(args)
 }
 
-func (st *execState) evalFilter(t *FilterExpr) (any, error) {
+func (st *execState) evalFilter(t *filterExpr) (any, error) {
 	v, err := st.eval(t.Node)
 	if err != nil {
 		return nil, err
@@ -199,7 +199,7 @@ func (st *execState) evalFilter(t *FilterExpr) (any, error) {
 	return fn(v, args)
 }
 
-func (st *execState) evalTest(t *TestExpr) (any, error) {
+func (st *execState) evalTest(t *testExpr) (any, error) {
 	v, err := st.eval(t.Node)
 	if err != nil {
 		return nil, err
@@ -226,7 +226,7 @@ func (st *execState) evalTest(t *TestExpr) (any, error) {
 	return result, nil
 }
 
-func (st *execState) evalUnary(t *UnaryExpr) (any, error) {
+func (st *execState) evalUnary(t *unaryExpr) (any, error) {
 	v, err := st.eval(t.Expr)
 	if err != nil {
 		return nil, err
@@ -249,7 +249,7 @@ func (st *execState) evalUnary(t *UnaryExpr) (any, error) {
 	return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("unknown unary operator %q", t.Op)}
 }
 
-func (st *execState) evalBinary(t *BinaryExpr) (any, error) {
+func (st *execState) evalBinary(t *binaryExpr) (any, error) {
 	switch t.Op {
 	case "and":
 		l, err := st.eval(t.Left)
@@ -332,7 +332,7 @@ type macroNamespace map[string]*macroValue
 
 type macroValue struct {
 	eng  *Sapling
-	node *MacroNode
+	node *macroNode
 }
 
 // call renders the macro's body and returns it as safeHTML: the body's
@@ -476,7 +476,7 @@ func isTruthy(v any) bool {
 
 // safeHTML marks a string as already safe to write into HTML output
 // without further escaping — the result of the `raw` or `escape`/`e`
-// filters. PrintNode's autoescaping (see exec.go) checks for this type
+// filters. printNode's autoescaping (see exec.go) checks for this type
 // directly; every other filter/operator treats it as a plain string via
 // toDisplayString's unwrap below, so e.g. `x|raw|upper` still works (the
 // safety marker just doesn't survive past that point, matching the

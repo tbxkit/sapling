@@ -59,6 +59,17 @@ func defaultFilters() map[string]FilterFunc {
 
 func defaultTests() map[string]TestFunc {
 	return map[string]TestFunc{
+		// defined is exactly "not nil", the same test null/none run
+		// inverted — a deliberate simplification, not an oversight.
+		// eval()'s nameExpr case (see eval.go) discards scope.get's found
+		// bool, so a variable that was never set and one explicitly set
+		// to nil are indistinguishable here, unlike real Twig's `defined`
+		// (checks context-key presence) vs `null` (checks value). Real
+		// Tebex data is JSON-shaped, where an optional field is normally
+		// omitted rather than present-and-null, so this rarely matters in
+		// practice — and fixing it would mean threading a found/not-found
+		// signal through every value in the eval pipeline, not just this
+		// one test.
 		"defined":  func(v any, a []any) (bool, error) { return v != nil, nil },
 		"empty":    func(v any, a []any) (bool, error) { return isEmptyValue(v), nil },
 		"null":     func(v any, a []any) (bool, error) { return v == nil, nil },
@@ -452,21 +463,68 @@ func filterSplit(v any, a []any) (any, error) {
 	return out, nil
 }
 
+// filterReplace implements Twig's replace filter: {{ s|replace({'%a%':
+// x, '%b%': y}) }}. Twig documents this filter as PHP's strtr() applied
+// to a hash of pairs — a single simultaneous, non-cascading pass that
+// tries the longest key first at each position, not one ReplaceAll per
+// pair. That distinction is observable whenever keys overlap as
+// substrings of each other (e.g. "a" and "aa"), and matters here for a
+// second reason beyond matching PHP: Go randomizes map iteration order,
+// so applying replacements one at a time in map order would make a
+// theme's build output nondeterministic between runs whenever its
+// replace() keys overlap.
 func filterReplace(v any, a []any) (any, error) {
 	s := toDisplayString(v)
 	if len(a) == 0 {
 		return s, nil
 	}
 	if m, ok := a[0].(map[string]any); ok {
-		for search, repl := range m {
-			s = strings.ReplaceAll(s, search, toDisplayString(repl))
-		}
-		return s, nil
-	}
-	if len(a) >= 2 {
-		return strings.ReplaceAll(s, toDisplayString(a[0]), toDisplayString(a[1])), nil
+		return strtr(s, m), nil
 	}
 	return s, nil
+}
+
+// strtr replaces every occurrence of each key in pairs with its value in
+// a single left-to-right pass over s, trying the longest remaining key
+// first at each position — PHP strtr()'s documented algorithm. Once a
+// match consumes part of s, that part isn't reconsidered, so replacements
+// never cascade into each other, and the result never depends on Go's
+// randomized map iteration order.
+func strtr(s string, pairs map[string]any) string {
+	if len(pairs) == 0 {
+		return s
+	}
+	keys := make([]string, 0, len(pairs))
+	for k := range pairs {
+		if k != "" {
+			keys = append(keys, k)
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) > len(keys[j])
+		}
+		return keys[i] < keys[j] // deterministic tie-break for equal-length keys
+	})
+
+	var sb strings.Builder
+	for i := 0; i < len(s); {
+		matched := false
+		for _, k := range keys {
+			if strings.HasPrefix(s[i:], k) {
+				sb.WriteString(toDisplayString(pairs[k]))
+				i += len(k)
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			r, size := utf8.DecodeRuneInString(s[i:])
+			sb.WriteRune(r)
+			i += size
+		}
+	}
+	return sb.String()
 }
 
 func filterSort(v any, a []any) (any, error) {

@@ -47,7 +47,7 @@ func (s *scope) flatten() map[string]any {
 // level that owns it.
 type blockDef struct {
 	level *templateLevel
-	node  *BlockNode
+	node  *blockNode
 }
 
 // blockFrame tracks which definition of a block is currently rendering, so

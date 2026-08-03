@@ -9,7 +9,7 @@ import "fmt"
 // import/from statements.
 type templateLevel struct {
 	tmpl            *compiledTemplate
-	effectiveBlocks map[string]*BlockNode
+	effectiveBlocks map[string]*blockNode
 	localScope      *scope
 }
 
@@ -57,7 +57,7 @@ func (eng *Sapling) buildRenderPlan(name string, renderScope *scope) (*renderPla
 
 	plan := &renderPlan{blockDefs: map[string][]blockDef{}}
 	for _, ct := range chain {
-		level := &templateLevel{tmpl: ct, effectiveBlocks: map[string]*BlockNode{}}
+		level := &templateLevel{tmpl: ct, effectiveBlocks: map[string]*blockNode{}}
 		for _, u := range ct.Uses {
 			usedName, err := eng.evalStaticString(u.Template, renderScope)
 			if err != nil {
@@ -85,7 +85,7 @@ func (eng *Sapling) buildRenderPlan(name string, renderScope *scope) (*renderPla
 		st := &execState{eng: eng, out: discardWriter{}, scope: sc, plan: plan}
 		for _, n := range level.tmpl.Body {
 			switch n.(type) {
-			case *SetNode, *ImportNode, *FromNode:
+			case *setNode, *importNode, *fromNode:
 				if err := st.execNode(n); err != nil {
 					return nil, err
 				}

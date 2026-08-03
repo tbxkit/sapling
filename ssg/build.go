@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/spf13/afero"
@@ -68,6 +69,9 @@ func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) e
 	names, err := discoverTemplates(sourceDir)
 	if err != nil {
 		return fmt.Errorf("discover templates: %w", err)
+	}
+	if err := checkDuplicateOutputs(destRoot, names); err != nil {
+		return err
 	}
 
 	if err := destFs.MkdirAll(destRoot, 0o755); err != nil {
@@ -196,6 +200,36 @@ func discoverTemplates(sourceDir string) ([]string, error) {
 		return nil, err
 	}
 	return names, nil
+}
+
+// checkDuplicateOutputs reports an error if two or more discovered
+// templates would render to the same output path — most commonly
+// index.twig and index.html both present (both strip to the "index"
+// stem outputPathForTemplate builds a path from). Without this check,
+// whichever template happened to sort last in filepath.WalkDir's
+// lexical order would silently overwrite the other's rendered output
+// with no error or warning; a compiler must never silently discard a
+// source file.
+func checkDuplicateOutputs(destRoot string, names []string) error {
+	byOutput := map[string][]string{}
+	for _, name := range names {
+		out := outputPathForTemplate(destRoot, name)
+		byOutput[out] = append(byOutput[out], name)
+	}
+	var outputs []string
+	for out, srcs := range byOutput {
+		if len(srcs) > 1 {
+			outputs = append(outputs, out)
+		}
+	}
+	if len(outputs) == 0 {
+		return nil
+	}
+	sort.Strings(outputs)
+	out := outputs[0]
+	srcs := byOutput[out]
+	sort.Strings(srcs)
+	return fmt.Errorf("%s and %s both render to %s — rename one of them", srcs[0], srcs[1], out)
 }
 
 // isTemplateExt reports whether name's extension marks it as a Twig

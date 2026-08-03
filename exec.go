@@ -42,11 +42,11 @@ func (st *execState) execNodes(nodes []Node) error {
 
 func (st *execState) execNode(n Node) error {
 	switch t := n.(type) {
-	case *TextNode:
+	case *textNode:
 		_, err := io.WriteString(st.out, t.Text)
 		return err
 
-	case *PrintNode:
+	case *printNode:
 		v, err := st.eval(t.Expr)
 		if err != nil {
 			return err
@@ -54,7 +54,7 @@ func (st *execState) execNode(n Node) error {
 		_, err = io.WriteString(st.out, st.display(v))
 		return err
 
-	case *IfNode:
+	case *ifNode:
 		for _, br := range t.Branches {
 			v, err := st.eval(br.Cond)
 			if err != nil {
@@ -69,10 +69,10 @@ func (st *execState) execNode(n Node) error {
 		}
 		return nil
 
-	case *ForNode:
+	case *forNode:
 		return st.execFor(t)
 
-	case *SetNode:
+	case *setNode:
 		v, err := st.eval(t.Expr)
 		if err != nil {
 			return err
@@ -80,19 +80,19 @@ func (st *execState) execNode(n Node) error {
 		st.scope.set(t.Name, v)
 		return nil
 
-	case *BlockNode:
+	case *blockNode:
 		return st.execBlock(t)
 
-	case *ExtendsNode, *UseNode, *MacroNode:
+	case *extendsNode, *useNode, *macroNode:
 		return nil // handled structurally by buildRenderPlan / compile
 
-	case *ImportNode:
+	case *importNode:
 		return st.execImport(t)
 
-	case *FromNode:
+	case *fromNode:
 		return st.execFrom(t)
 
-	case *IncludeNode:
+	case *includeNode:
 		return st.execInclude(t)
 
 	default:
@@ -118,7 +118,7 @@ func (st *execState) display(v any) string {
 	return s
 }
 
-func (st *execState) execBlock(t *BlockNode) error {
+func (st *execState) execBlock(t *blockNode) error {
 	var defs []blockDef
 	if st.plan != nil {
 		defs = st.plan.blockDefs[t.Name]
@@ -132,7 +132,7 @@ func (st *execState) execBlock(t *BlockNode) error {
 	return st.withScope(childScope).withFrame(frame).execNodes(top.node.Body)
 }
 
-func (st *execState) execFor(t *ForNode) error {
+func (st *execState) execFor(t *forNode) error {
 	seq, err := st.eval(t.Seq)
 	if err != nil {
 		return err
@@ -167,7 +167,7 @@ func (st *execState) execFor(t *ForNode) error {
 	return nil
 }
 
-func (st *execState) execImport(t *ImportNode) error {
+func (st *execState) execImport(t *importNode) error {
 	name, err := st.evalTemplateName(t.Template)
 	if err != nil {
 		return err
@@ -184,7 +184,7 @@ func (st *execState) execImport(t *ImportNode) error {
 	return nil
 }
 
-func (st *execState) execFrom(t *FromNode) error {
+func (st *execState) execFrom(t *fromNode) error {
 	name, err := st.evalTemplateName(t.Template)
 	if err != nil {
 		return err
@@ -203,7 +203,7 @@ func (st *execState) execFrom(t *FromNode) error {
 	return nil
 }
 
-func (st *execState) execInclude(t *IncludeNode) error {
+func (st *execState) execInclude(t *includeNode) error {
 	name, err := st.evalTemplateName(t.Template)
 	if err != nil {
 		return err
