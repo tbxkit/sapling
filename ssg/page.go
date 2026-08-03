@@ -8,13 +8,22 @@ import (
 	"strings"
 	"time"
 
+	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
+	"github.com/gosimple/slug"
 	"github.com/yuin/goldmark"
+	highlighting "github.com/yuin/goldmark-highlighting/v2"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/renderer/html"
 )
 
 var markdown = goldmark.New(
-	goldmark.WithExtensions(extension.GFM),
+	goldmark.WithExtensions(
+		extension.GFM,
+		highlighting.NewHighlighting(
+			highlighting.WithStyle(chromaStyleName),
+			highlighting.WithFormatOptions(chromahtml.WithClasses(true)),
+		),
+	),
 	goldmark.WithRendererOptions(html.WithUnsafe()),
 )
 
@@ -62,14 +71,16 @@ func parsePage(contentDir, relPath string) (*Page, error) {
 	if dir == "." {
 		dir = ""
 	}
+	dir = slugifyPath(dir)
 	base := path.Base(relSlash)
 	nameNoExt := strings.TrimSuffix(base, path.Ext(base))
 	isIndex := nameNoExt == "_index"
 
-	slug := nameNoExt
+	slugCandidate := nameNoExt
 	if s, ok := meta["slug"].(string); ok && s != "" {
-		slug = s
+		slugCandidate = s
 	}
+	slugVal := slug.Make(slugCandidate)
 
 	var urlPath string
 	var kind string
@@ -84,9 +95,9 @@ func parsePage(contentDir, relPath string) (*Page, error) {
 		section = strings.SplitN(dir, "/", 2)[0]
 	default:
 		if dir == "" {
-			urlPath = "/" + slug + "/"
+			urlPath = "/" + slugVal + "/"
 		} else {
-			urlPath = "/" + dir + "/" + slug + "/"
+			urlPath = "/" + dir + "/" + slugVal + "/"
 			section = strings.SplitN(dir, "/", 2)[0]
 		}
 		kind = "page"
@@ -99,7 +110,7 @@ func parsePage(contentDir, relPath string) (*Page, error) {
 		Title:   title,
 		Date:    parseDate(meta["date"]),
 		Draft:   isTruthyAny(meta["draft"]),
-		Slug:    slug,
+		Slug:    slugVal,
 		Weight:  weight,
 		Section: section,
 		Kind:    kind,
@@ -108,6 +119,20 @@ func parsePage(contentDir, relPath string) (*Page, error) {
 		Content: buf.String(),
 		File:    relSlash,
 	}, nil
+}
+
+// slugifyPath normalizes each "/"-separated segment of a content-relative
+// directory path through slug.Make, so accented, spaced, or mixed-case
+// folder names produce clean ASCII kebab-case URL segments too.
+func slugifyPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	parts := strings.Split(p, "/")
+	for i, part := range parts {
+		parts[i] = slug.Make(part)
+	}
+	return strings.Join(parts, "/")
 }
 
 func titleFromMeta(meta map[string]any, fallback string) string {

@@ -1,18 +1,40 @@
 package ssg
 
 import (
+	"bytes"
 	"fmt"
-	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/spf13/afero"
 
 	"github.com/tbxkit/sapling"
 )
 
+// Options controls optional build behavior.
+type Options struct {
+	// Minify runs rendered HTML and copied/generated CSS/JS through
+	// tdewolff/minify before writing.
+	Minify bool
+}
+
 // Build turns a sourceDir (content/, layouts/, static/, sapling.yaml) into
-// a static site written to destDir.
+// a static site written to destDir on the real filesystem, with
+// minification enabled.
 func Build(sourceDir, destDir string) error {
+	return BuildFS(sourceDir, afero.NewOsFs(), destDir, Options{Minify: true})
+}
+
+// BuildFS is Build with the output filesystem and options made explicit.
+// destFs/destRoot is where rendered pages, copied static files, and the
+// generated syntax-highlighting stylesheet are written; sourceDir is
+// always read from the real OS filesystem, since it's the user's actual
+// project on disk.
+func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) error {
+	destRoot = filepath.ToSlash(destRoot)
+
 	cfg, err := LoadConfig(sourceDir)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -28,7 +50,7 @@ func Build(sourceDir, destDir string) error {
 	}
 	site := buildSite(cfg, pages)
 
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
+	if err := destFs.MkdirAll(destRoot, 0o755); err != nil {
 		return err
 	}
 
@@ -38,14 +60,19 @@ func Build(sourceDir, destDir string) error {
 		if !ok {
 			return fmt.Errorf("no layout found for %q (kind=%s, section=%s)", p.File, p.Kind, p.Section)
 		}
-		if err := renderPage(eng, layoutName, p, site, destDir); err != nil {
+		if err := renderPageFS(eng, layoutName, p, site, destFs, destRoot, opts); err != nil {
 			return fmt.Errorf("render %q: %w", p.File, err)
 		}
 	}
 
-	if err := copyDir(staticDir, destDir); err != nil {
+	if err := copyDirFS(staticDir, destFs, destRoot, opts); err != nil {
 		return fmt.Errorf("copy static: %w", err)
 	}
+
+	if err := writeChromaCSS(destFs, destRoot, opts); err != nil {
+		return fmt.Errorf("write syntax highlighting stylesheet: %w", err)
+	}
+
 	return nil
 }
 
@@ -62,12 +89,12 @@ func loadPages(contentDir string) ([]*Page, error) {
 	}
 
 	var pages []*Page
-	err = filepath.WalkDir(contentDir, func(path string, d os.DirEntry, err error) error {
+	err = filepath.WalkDir(contentDir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if strings.HasPrefix(d.Name(), ".") && path != contentDir {
+			if strings.HasPrefix(d.Name(), ".") && p != contentDir {
 				return filepath.SkipDir
 			}
 			return nil
@@ -75,18 +102,18 @@ func loadPages(contentDir string) ([]*Page, error) {
 		if strings.HasPrefix(d.Name(), ".") || filepath.Ext(d.Name()) != ".md" {
 			return nil
 		}
-		rel, err := filepath.Rel(contentDir, path)
+		rel, err := filepath.Rel(contentDir, p)
 		if err != nil {
 			return err
 		}
-		p, err := parsePage(contentDir, rel)
+		page, err := parsePage(contentDir, rel)
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
-		if p.Draft {
+		if page.Draft {
 			return nil
 		}
-		pages = append(pages, p)
+		pages = append(pages, page)
 		return nil
 	})
 	if err != nil {
@@ -95,20 +122,28 @@ func loadPages(contentDir string) ([]*Page, error) {
 	return pages, nil
 }
 
-func renderPage(eng *sapling.Sapling, layoutName string, p *Page, site *Site, destDir string) error {
-	outPath := filepath.Join(destDir, filepath.FromSlash(strings.Trim(p.URLPath, "/")), "index.html")
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+func renderPageFS(eng *sapling.Sapling, layoutName string, p *Page, site *Site, destFs afero.Fs, destRoot string, opts Options) error {
+	var buf bytes.Buffer
+	if err := eng.Render(&buf, layoutName, map[string]any{"page": p, "site": site}); err != nil {
 		return err
 	}
-	f, err := os.Create(outPath)
-	if err != nil {
+	data := buf.Bytes()
+	if opts.Minify {
+		minified, err := minifyBytes("text/html", data)
+		if err != nil {
+			return fmt.Errorf("minify html: %w", err)
+		}
+		data = minified
+	}
+
+	outPath := path.Join(destRoot, strings.Trim(p.URLPath, "/"), "index.html")
+	if err := destFs.MkdirAll(path.Dir(outPath), 0o755); err != nil {
 		return err
 	}
-	defer f.Close()
-	return eng.Render(f, layoutName, map[string]any{"page": p, "site": site})
+	return afero.WriteFile(destFs, outPath, data, 0o644)
 }
 
-func copyDir(srcDir, dstDir string) error {
+func copyDirFS(srcDir string, destFs afero.Fs, destRoot string, opts Options) error {
 	info, err := os.Stat(srcDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -119,32 +154,65 @@ func copyDir(srcDir, dstDir string) error {
 	if !info.IsDir() {
 		return nil
 	}
-	return filepath.WalkDir(srcDir, func(path string, d os.DirEntry, err error) error {
+	return filepath.WalkDir(srcDir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(srcDir, path)
+		rel, err := filepath.Rel(srcDir, p)
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(dstDir, rel)
+		target := path.Join(destRoot, filepath.ToSlash(rel))
 		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
+			return destFs.MkdirAll(target, 0o755)
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		src, err := os.Open(path)
+
+		data, err := os.ReadFile(p)
 		if err != nil {
 			return err
 		}
-		defer src.Close()
-		dst, err := os.Create(target)
-		if err != nil {
+		if opts.Minify {
+			if mediatype, ok := mediaTypeByExt(filepath.Ext(p)); ok {
+				minified, err := minifyBytes(mediatype, data)
+				if err != nil {
+					return fmt.Errorf("minify %s: %w", rel, err)
+				}
+				data = minified
+			}
+		}
+
+		if err := destFs.MkdirAll(path.Dir(target), 0o755); err != nil {
 			return err
 		}
-		defer dst.Close()
-		_, err = io.Copy(dst, src)
-		return err
+		return afero.WriteFile(destFs, target, data, 0o644)
 	})
+}
+
+func mediaTypeByExt(ext string) (string, bool) {
+	switch ext {
+	case ".css":
+		return "text/css", true
+	case ".js":
+		return "application/javascript", true
+	}
+	return "", false
+}
+
+func writeChromaCSS(destFs afero.Fs, destRoot string, opts Options) error {
+	data, err := chromaCSS()
+	if err != nil {
+		return err
+	}
+	if opts.Minify {
+		minified, err := minifyBytes("text/css", data)
+		if err != nil {
+			return err
+		}
+		data = minified
+	}
+	target := path.Join(destRoot, "css", "chroma.css")
+	if err := destFs.MkdirAll(path.Dir(target), 0o755); err != nil {
+		return err
+	}
+	return afero.WriteFile(destFs, target, data, 0o644)
 }

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/afero"
+
 	"github.com/tbxkit/sapling/ssg"
 )
 
@@ -57,5 +59,76 @@ func TestBuild(t *testing.T) {
 	robots := mustReadFile(t, filepath.Join(dest, "robots.txt"))
 	if !strings.Contains(robots, "User-agent: *") {
 		t.Errorf("static file not copied correctly, got:\n%s", robots)
+	}
+
+	if _, err := os.Stat(filepath.Join(dest, "css", "chroma.css")); err != nil {
+		t.Errorf("expected generated chroma.css, stat err = %v", err)
+	}
+
+	// "Café Notes.md" should normalize to a clean ASCII slug, not be
+	// served under its raw accented/spaced filename.
+	cafe := mustReadFile(t, filepath.Join(dest, "posts", "cafe-notes", "index.html"))
+	if !strings.Contains(cafe, "Café Notes") {
+		t.Errorf("cafe-notes page missing expected title, got:\n%s", cafe)
+	}
+}
+
+// TestBuildFSInMemory exercises BuildFS directly against an in-memory
+// afero.Fs (the same path sapling serve uses for fast rebuilds), rather
+// than the real OS filesystem Build wraps.
+func TestBuildFSInMemory(t *testing.T) {
+	fs := afero.NewMemMapFs()
+	if err := ssg.BuildFS(filepath.Join("testdata", "site"), fs, "/", ssg.Options{}); err != nil {
+		t.Fatalf("BuildFS: %v", err)
+	}
+
+	home, err := afero.ReadFile(fs, "/index.html")
+	if err != nil {
+		t.Fatalf("read /index.html from memory fs: %v", err)
+	}
+	if !strings.Contains(string(home), "My Test Site") {
+		t.Errorf("in-memory home page missing site title, got:\n%s", home)
+	}
+
+	exists, err := afero.Exists(fs, "/posts/hello-world/index.html")
+	if err != nil || !exists {
+		t.Errorf("expected /posts/hello-world/index.html to exist in memory fs, exists=%v err=%v", exists, err)
+	}
+}
+
+// TestMinifyReducesSize builds the same fixture site with and without
+// minification and checks the minified output is meaningfully smaller.
+func TestMinifyReducesSize(t *testing.T) {
+	plain := afero.NewMemMapFs()
+	if err := ssg.BuildFS(filepath.Join("testdata", "site"), plain, "/", ssg.Options{Minify: false}); err != nil {
+		t.Fatalf("BuildFS (unminified): %v", err)
+	}
+	minified := afero.NewMemMapFs()
+	if err := ssg.BuildFS(filepath.Join("testdata", "site"), minified, "/", ssg.Options{Minify: true}); err != nil {
+		t.Fatalf("BuildFS (minified): %v", err)
+	}
+
+	plainHTML, err := afero.ReadFile(plain, "/index.html")
+	if err != nil {
+		t.Fatalf("read unminified /index.html: %v", err)
+	}
+	minifiedHTML, err := afero.ReadFile(minified, "/index.html")
+	if err != nil {
+		t.Fatalf("read minified /index.html: %v", err)
+	}
+	if len(minifiedHTML) >= len(plainHTML) {
+		t.Errorf("expected minified index.html (%d bytes) to be smaller than unminified (%d bytes)", len(minifiedHTML), len(plainHTML))
+	}
+
+	plainCSS, err := afero.ReadFile(plain, "/css/chroma.css")
+	if err != nil {
+		t.Fatalf("read unminified chroma.css: %v", err)
+	}
+	minifiedCSS, err := afero.ReadFile(minified, "/css/chroma.css")
+	if err != nil {
+		t.Fatalf("read minified chroma.css: %v", err)
+	}
+	if len(minifiedCSS) >= len(plainCSS) {
+		t.Errorf("expected minified chroma.css (%d bytes) to be smaller than unminified (%d bytes)", len(minifiedCSS), len(plainCSS))
 	}
 }
