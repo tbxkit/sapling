@@ -3,18 +3,15 @@ package main
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/tbxkit/sapling/ssg"
 )
 
-var validateSource string
-
 var validateCmd = &cobra.Command{
 	Use:     "validate",
-	Aliases: []string{"check", "lint"},
+	Aliases: []string{"check"},
 	Short:   "Check a theme for problems before building it",
 	Long: `Validate checks a theme project for problems that would prevent (or
 silently break) a build, without writing any output: an invalid config
@@ -22,31 +19,29 @@ file, templates that fail to parse, missing include/extends/use targets,
 and circular template inheritance.
 
 Unlike build, it keeps checking after the first problem, so a single run
-reports everything wrong with the theme at once.`,
+reports everything wrong with the theme at once. Exits 0 if the theme is
+clean, 1 if problems were found, 2 if validate itself couldn't run.`,
 	Example: `  sapling validate
   sapling validate --source my-theme`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		extend, err := tebexExtend(validateSource)
+		extend, err := tebexExtend(source)
 		if err != nil {
-			return fmt.Errorf("validate failed: %w", err)
+			return &cliError{code: 2, err: fmt.Errorf("validate failed: %w", err)}
 		}
-		report, err := ssg.Validate(validateSource, extend)
+		report, err := ssg.Validate(source, extend)
 		if err != nil {
-			return fmt.Errorf("validate failed: %w", err)
+			return &cliError{code: 2, err: fmt.Errorf("validate failed: %w", err)}
 		}
-		printReport(cmd.OutOrStdout(), validateSource, report)
+		printReport(cmd.OutOrStdout(), source, report)
 		if !report.OK() {
-			// Report above already explains every problem; avoid a
-			// redundant duplicate error line from main.
-			os.Exit(1)
+			// Report above already explains every problem; nothing more
+			// for main to print, just the distinct "found problems" exit
+			// code.
+			return &cliError{code: 1}
 		}
 		return nil
 	},
-}
-
-func init() {
-	validateCmd.Flags().StringVarP(&validateSource, "source", "s", ".", sourceFlagHelp)
 }
 
 func printReport(w io.Writer, source string, report *ssg.Report) {

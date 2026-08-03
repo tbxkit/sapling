@@ -8,10 +8,7 @@ import (
 	"github.com/tbxkit/sapling/ssg"
 )
 
-var (
-	serveSource string
-	servePort   int
-)
+var servePort int
 
 var serveCmd = &cobra.Command{
 	Use:     "serve",
@@ -27,11 +24,11 @@ final build (use "sapling build" for that).`,
   sapling serve --source my-theme --port 3000`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		extend, err := tebexExtend(serveSource)
+		extend, err := tebexExtend(source)
 		if err != nil {
 			return fmt.Errorf("serve failed: %w", err)
 		}
-		if err := ssg.Serve(serveSource, servePort, ssg.Options{Extend: extend}); err != nil {
+		if err := ssg.Serve(source, servePort, ssg.Options{Extend: extend}); err != nil {
 			return fmt.Errorf("serve failed: %w", err)
 		}
 		return nil
@@ -39,6 +36,5 @@ final build (use "sapling build" for that).`,
 }
 
 func init() {
-	serveCmd.Flags().StringVarP(&serveSource, "source", "s", ".", sourceFlagHelp)
 	serveCmd.Flags().IntVarP(&servePort, "port", "p", 8080, "port to serve on")
 }

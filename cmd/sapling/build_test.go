@@ -33,8 +33,8 @@ func TestBuildRegistersTebexFunctions(t *testing.T) {
 
 	dest := filepath.Join(t.TempDir(), "public")
 
-	buildSource, buildDest, buildMinify = src, dest, false
-	t.Cleanup(func() { buildSource, buildDest, buildMinify = ".", "public", true })
+	source, buildDest, buildMinify = src, dest, false
+	t.Cleanup(func() { source, buildDest, buildMinify = ".", "public", true })
 
 	if err := buildCmd.RunE(buildCmd, nil); err != nil {
 		t.Fatalf("sapling build failed on a theme using money/asset/config/__/_p: %v", err)
@@ -136,8 +136,8 @@ func TestBuildResolvesSchemaJSONDefaults(t *testing.T) {
 	}
 
 	dest := filepath.Join(t.TempDir(), "public")
-	buildSource, buildDest, buildMinify = src, dest, false
-	t.Cleanup(func() { buildSource, buildDest, buildMinify = ".", "public", true })
+	source, buildDest, buildMinify = src, dest, false
+	t.Cleanup(func() { source, buildDest, buildMinify = ".", "public", true })
 
 	if err := buildCmd.RunE(buildCmd, nil); err != nil {
 		t.Fatalf("sapling build failed on a theme with a real schema.json: %v", err)

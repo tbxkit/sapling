@@ -10,10 +10,7 @@ import (
 	"github.com/tbxkit/sapling/ssg"
 )
 
-const sourceFlagHelp = "theme project directory (templates/partials/static layout, or a flat theme export)"
-
 var (
-	buildSource string
 	buildDest   string
 	buildMinify bool
 )
@@ -33,21 +30,20 @@ before spending time on a full build.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		start := time.Now()
-		extend, err := tebexExtend(buildSource)
+		extend, err := tebexExtend(source)
 		if err != nil {
 			return fmt.Errorf("build failed: %w", err)
 		}
 		opts := ssg.Options{Minify: buildMinify, Extend: extend}
-		if err := ssg.BuildFS(buildSource, afero.NewOsFs(), buildDest, opts); err != nil {
+		if err := ssg.BuildFS(source, afero.NewOsFs(), buildDest, opts); err != nil {
 			return fmt.Errorf("build failed: %w", err)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Built %s -> %s in %s\n", buildSource, buildDest, time.Since(start).Round(time.Millisecond))
+		fmt.Fprintf(cmd.OutOrStdout(), "Built %s -> %s in %s\n", source, buildDest, time.Since(start).Round(time.Millisecond))
 		return nil
 	},
 }
 
 func init() {
-	buildCmd.Flags().StringVarP(&buildSource, "source", "s", ".", sourceFlagHelp)
 	buildCmd.Flags().StringVarP(&buildDest, "destination", "d", "public", "output directory for the built site")
 	buildCmd.Flags().BoolVar(&buildMinify, "minify", true, "minify rendered HTML/CSS/JS output")
 }
