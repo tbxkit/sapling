@@ -18,9 +18,9 @@ type Config struct {
 	Params map[string]any
 }
 
-// GetAttr implements sapling.AttrGetter so templates use the same
-// lowercase attribute convention ({{ theme.name }}) as the tebex
-// package's store/basket/package objects.
+// GetAttr gives templates the same lowercase attribute convention
+// ({{ theme.name }}) as a Tebex integration's store/basket/package
+// objects.
 func (c *Config) GetAttr(name string) (any, bool) {
 	switch name {
 	case "name":

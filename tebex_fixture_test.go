@@ -134,7 +134,7 @@ func (c testCustomer) GetAttr(name string) (any, bool) {
 // template: store.name, an iterated basket.items, and package.price.
 // store is registered as an engine global (long-lived, one per
 // storefront); basket and package are render vars (per-request data) —
-// the same wiring the tebex package's own tests use with its real types.
+// the wiring a real Tebex integration would use with its own types.
 func TestTebexLikeContext_StoreBasketPackage(t *testing.T) {
 	tpl := `<h1>{{ store.name }}</h1>
 {% for item in basket.items %}

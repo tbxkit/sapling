@@ -18,7 +18,6 @@ func NewFilesystemLoader(root string) *FilesystemLoader {
 	return &FilesystemLoader{Root: root}
 }
 
-// Load implements Loader.
 func (l *FilesystemLoader) Load(name string) (*Template, error) {
 	root, err := filepath.Abs(l.Root)
 	if err != nil {
@@ -46,7 +45,6 @@ func (l *FilesystemLoader) Load(name string) (*Template, error) {
 // primarily useful for tests.
 type MapLoader map[string]string
 
-// Load implements Loader.
 func (l MapLoader) Load(name string) (*Template, error) {
 	src, ok := l[name]
 	if !ok {
