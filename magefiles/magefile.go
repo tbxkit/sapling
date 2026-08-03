@@ -13,9 +13,30 @@ import (
 // Default target when mage is run with no argument.
 var Default = Build
 
-// Build compiles the sapling library and CLI.
+// version reports the CLI's version for ldflags injection: the nearest
+// git tag if the repo has one (release builds should tag first), else a
+// short commit hash, both suffixed "-dirty" for uncommitted changes. It
+// falls back to "dev" - matching cmd/sapling's own zero-value default -
+// when git metadata isn't available at all (e.g. building from a source
+// tarball outside a git checkout).
+func version() string {
+	out, err := sh.Output("git", "describe", "--tags", "--always", "--dirty")
+	if err != nil || out == "" {
+		return "dev"
+	}
+	return out
+}
+
+// ldflags embeds version() into cmd/sapling's `sapling --version` output
+// (see the `var version` doc comment in cmd/sapling/main.go).
+func ldflags() string {
+	return fmt.Sprintf("-X main.version=%s", version())
+}
+
+// Build compiles the sapling library and CLI, embedding the current
+// version into the sapling binary.
 func Build() error {
-	return sh.RunV("go", "build", "./...")
+	return sh.RunV("go", "build", "-ldflags", ldflags(), "./...")
 }
 
 // Test runs the full test suite.
@@ -56,14 +77,20 @@ func Check() {
 	mg.Deps(Lint, Test)
 }
 
-// Install builds and installs the sapling CLI to $GOBIN (or $GOPATH/bin).
+// Install builds and installs the sapling CLI, with its version embedded,
+// to $GOBIN (or $GOPATH/bin).
 func Install() error {
-	return sh.RunV("go", "install", "./cmd/sapling")
+	return sh.RunV("go", "install", "-ldflags", ldflags(), "./cmd/sapling")
 }
 
 // Example builds the dogfood example site into example/public.
 func Example() error {
 	return sh.RunV("go", "run", "./cmd/sapling", "build", "--source", "example", "--destination", "example/public")
+}
+
+// Validate checks the dogfood example site for problems without building it.
+func Validate() error {
+	return sh.RunV("go", "run", "./cmd/sapling", "validate", "--source", "example")
 }
 
 // Serve runs the dev server against the example site with live reload.

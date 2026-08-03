@@ -12,10 +12,16 @@ type TemplateError struct {
 }
 
 func (e *TemplateError) Error() string {
-	if e.Template == "" {
+	switch {
+	case e.Template == "" && e.Line <= 0:
+		return e.Msg
+	case e.Template == "":
 		return fmt.Sprintf("line %d: %s", e.Line, e.Msg)
+	case e.Line <= 0:
+		return fmt.Sprintf("%s: %s", e.Template, e.Msg)
+	default:
+		return fmt.Sprintf("%s:%d: %s", e.Template, e.Line, e.Msg)
 	}
-	return fmt.Sprintf("%s:%d: %s", e.Template, e.Line, e.Msg)
 }
 
 // NotFoundError is returned by a Loader when a template name does not

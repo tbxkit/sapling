@@ -41,6 +41,21 @@ var configCandidates = []struct {
 	{"sapling.json", "json"},
 }
 
+// findConfigFile reports which of sapling.{yaml,yml,toml,json} exists in
+// sourceDir, if any. An empty string means the theme has no explicit
+// config file, so LoadConfig's defaults apply.
+func findConfigFile(sourceDir string) (string, error) {
+	for _, c := range configCandidates {
+		path := filepath.Join(sourceDir, c.file)
+		if _, err := os.Stat(path); err == nil {
+			return c.file, nil
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
+	}
+	return "", nil
+}
+
 // LoadConfig reads the theme config from sourceDir. If no config file is
 // present, a Config with sensible defaults is returned rather than an
 // error, so `sapling build` works on a bare templates/ directory.

@@ -46,6 +46,10 @@ func Build(sourceDir, destDir string) error {
 func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) error {
 	destRoot = filepath.ToSlash(destRoot)
 
+	if err := checkSourceDir(sourceDir); err != nil {
+		return err
+	}
+
 	cfg, err := LoadConfig(sourceDir)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -84,6 +88,24 @@ func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) e
 		}
 	}
 
+	return nil
+}
+
+// checkSourceDir reports a clear, actionable error if sourceDir doesn't
+// exist or isn't a directory, instead of letting a later os/filepath call
+// surface a raw, OS-specific error (e.g. "GetFileAttributesEx ...: The
+// system cannot find the path specified.") to the CLI user.
+func checkSourceDir(sourceDir string) error {
+	info, err := os.Stat(sourceDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("theme directory %q does not exist", sourceDir)
+		}
+		return fmt.Errorf("theme directory %q: %w", sourceDir, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("theme directory %q is not a directory", sourceDir)
+	}
 	return nil
 }
 
