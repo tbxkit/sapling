@@ -867,16 +867,11 @@ func (p *parser) parsePostfix() (Expr, error) {
 			}
 			node = ga
 		case p.isPunct("["):
-			line := p.cur().line
-			p.advance()
-			idx, err := p.parseExpression()
+			n, err := p.parseIndexOrSlice(node)
 			if err != nil {
 				return nil, err
 			}
-			if err := p.expectPunct("]"); err != nil {
-				return nil, err
-			}
-			node = &GetAttrExpr{baseExpr: baseExpr{line}, Node: node, Attr: idx}
+			node = n
 		case p.isPunct("|"):
 			line := p.cur().line
 			p.advance()
@@ -896,6 +891,56 @@ func (p *parser) parsePostfix() (Expr, error) {
 			return node, nil
 		}
 	}
+}
+
+// parseIndexOrSlice parses the bracketed suffix that follows node: either a
+// plain index (`node[expr]`, unchanged behavior) or Twig slice syntax
+// (`node[start:length]`, `node[:length]`, `node[start:]`, `node[:]`). Slice
+// syntax is desugared into the existing `slice` filter (equivalent to
+// `node|slice(start, length)`) rather than a new AST/eval path, so runtime
+// behavior — including the string-vs-sequence handling — is exactly what
+// FilterExpr("slice") already does. The second slice operand is a length,
+// matching Twig's own `[start:length]` notation (e.g. `name[:20]` keeps the
+// first 20 elements), not an end index.
+func (p *parser) parseIndexOrSlice(node Expr) (Expr, error) {
+	line := p.cur().line
+	p.advance() // '['
+
+	var start Expr
+	if !p.isPunct(":") {
+		var err error
+		start, err = p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if p.isPunct(":") {
+		p.advance()
+		if start == nil {
+			start = &LiteralExpr{baseExpr{line}, int64(0)}
+		}
+		args := []Expr{start}
+		if !p.isPunct("]") {
+			length, err := p.parseExpression()
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, length)
+		}
+		if err := p.expectPunct("]"); err != nil {
+			return nil, err
+		}
+		return &FilterExpr{baseExpr{line}, node, "slice", args}, nil
+	}
+
+	if start == nil {
+		return nil, p.errorf(line, "expected expression or ':' after '['")
+	}
+	if err := p.expectPunct("]"); err != nil {
+		return nil, err
+	}
+	return &GetAttrExpr{baseExpr: baseExpr{line}, Node: node, Attr: start}, nil
 }
 
 // parseArgs parses a parenthesized, comma-separated argument list. When

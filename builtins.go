@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -209,15 +210,173 @@ func clampRange(start, end, length int) (int, int) {
 }
 
 func filterDate(v any, a []any) (any, error) {
-	layout := "2006-01-02"
+	format := "Y-m-d"
 	if len(a) > 0 {
-		layout = toDisplayString(a[0])
+		format = toDisplayString(a[0])
 	}
 	t, ok := toTime(v)
 	if !ok {
 		return "", fmt.Errorf("date filter: cannot interpret %T as a date", v)
 	}
-	return t.Format(layout), nil
+	return phpDateFormat(t, format), nil
+}
+
+// phpDateFormat renders t using PHP/Twig date() format tokens (e.g.
+// "Y-m-d", "H:i:s", "d/m/Y") rather than Go's reference-time layout. This
+// is the format dialect real Tebex themes are written against — Tebex's
+// own docs give `{{ now|date('Y-m-d') }}` as the canonical example — so
+// it's the only dialect the date filter and date() function accept. A
+// backslash escapes the following character so it's emitted literally
+// instead of being interpreted as a token, matching PHP's own date()
+// escaping rule.
+func phpDateFormat(t time.Time, format string) string {
+	runes := []rune(format)
+	var sb strings.Builder
+	for i := 0; i < len(runes); i++ {
+		c := runes[i]
+		if c == '\\' && i+1 < len(runes) {
+			sb.WriteRune(runes[i+1])
+			i++
+			continue
+		}
+		sb.WriteString(phpDateToken(t, c))
+	}
+	return sb.String()
+}
+
+// phpDateToken renders a single PHP date() format character. Unrecognized
+// characters (including plain separators like "-" and "/") pass through
+// literally, matching PHP's own behavior.
+func phpDateToken(t time.Time, c rune) string {
+	switch c {
+	// Day
+	case 'd':
+		return fmt.Sprintf("%02d", t.Day())
+	case 'j':
+		return strconv.Itoa(t.Day())
+	case 'D':
+		return t.Format("Mon")
+	case 'l':
+		return t.Format("Monday")
+	case 'N':
+		wd := int(t.Weekday())
+		if wd == 0 {
+			wd = 7
+		}
+		return strconv.Itoa(wd)
+	case 'w':
+		return strconv.Itoa(int(t.Weekday()))
+	case 'S':
+		return ordinalSuffix(t.Day())
+	case 'z':
+		return strconv.Itoa(t.YearDay() - 1)
+
+	// Week
+	case 'W':
+		_, wk := t.ISOWeek()
+		return fmt.Sprintf("%02d", wk)
+
+	// Month
+	case 'F':
+		return t.Format("January")
+	case 'M':
+		return t.Format("Jan")
+	case 'm':
+		return fmt.Sprintf("%02d", int(t.Month()))
+	case 'n':
+		return strconv.Itoa(int(t.Month()))
+	case 't':
+		return strconv.Itoa(daysInMonth(t))
+
+	// Year
+	case 'Y':
+		return strconv.Itoa(t.Year())
+	case 'y':
+		return fmt.Sprintf("%02d", t.Year()%100)
+	case 'L':
+		if isLeapYear(t.Year()) {
+			return "1"
+		}
+		return "0"
+
+	// Time
+	case 'a':
+		return t.Format("pm")
+	case 'A':
+		return t.Format("PM")
+	case 'g':
+		h := t.Hour() % 12
+		if h == 0 {
+			h = 12
+		}
+		return strconv.Itoa(h)
+	case 'G':
+		return strconv.Itoa(t.Hour())
+	case 'h':
+		h := t.Hour() % 12
+		if h == 0 {
+			h = 12
+		}
+		return fmt.Sprintf("%02d", h)
+	case 'H':
+		return fmt.Sprintf("%02d", t.Hour())
+	case 'i':
+		return fmt.Sprintf("%02d", t.Minute())
+	case 's':
+		return fmt.Sprintf("%02d", t.Second())
+	case 'u':
+		return fmt.Sprintf("%06d", t.Nanosecond()/1000)
+	case 'v':
+		return fmt.Sprintf("%03d", t.Nanosecond()/1e6)
+
+	// Timezone
+	case 'e', 'T':
+		name, _ := t.Zone()
+		return name
+	case 'O':
+		return t.Format("-0700")
+	case 'P':
+		return t.Format("-07:00")
+	case 'Z':
+		_, offset := t.Zone()
+		return strconv.Itoa(offset)
+
+	// Full date/time
+	case 'c':
+		return t.Format("2006-01-02T15:04:05-07:00")
+	case 'r':
+		return t.Format("Mon, 02 Jan 2006 15:04:05 -0700")
+	case 'U':
+		return strconv.FormatInt(t.Unix(), 10)
+
+	default:
+		return string(c)
+	}
+}
+
+func ordinalSuffix(day int) string {
+	if day%100 >= 11 && day%100 <= 13 {
+		return "th"
+	}
+	switch day % 10 {
+	case 1:
+		return "st"
+	case 2:
+		return "nd"
+	case 3:
+		return "rd"
+	default:
+		return "th"
+	}
+}
+
+func daysInMonth(t time.Time) int {
+	firstOfNextMonth := time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, t.Location())
+	return firstOfNextMonth.Add(-24 * time.Hour).Day()
+}
+
+func isLeapYear(y int) bool {
+	return y%4 == 0 && (y%100 != 0 || y%400 == 0)
 }
 
 func toTime(v any) (time.Time, bool) {
