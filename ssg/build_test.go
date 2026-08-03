@@ -1,15 +1,47 @@
 package ssg_test
 
 import (
+	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/spf13/afero"
 
 	"github.com/tbxkit/sapling/ssg"
 )
+
+// TestBuildFSExtraStatic confirms Options.ExtraStatic merges an
+// application-supplied fs.FS into a build's static output, under its map
+// key as a destination prefix, alongside the theme's own static/ output —
+// this is the generic hook cmd/sapling uses to inject tebextheme.Assets()
+// without ssg needing to import tebextheme.
+func TestBuildFSExtraStatic(t *testing.T) {
+	extra := fstest.MapFS{
+		"widget.js": &fstest.MapFile{Data: []byte("console.log('widget')")},
+	}
+
+	destFs := afero.NewMemMapFs()
+	opts := ssg.Options{ExtraStatic: map[string]iofs.FS{"vendor": extra}}
+	if err := ssg.BuildFS(filepath.Join("testdata", "site"), destFs, "/", opts); err != nil {
+		t.Fatalf("BuildFS: %v", err)
+	}
+
+	widget, err := afero.ReadFile(destFs, "/vendor/widget.js")
+	if err != nil {
+		t.Fatalf("read /vendor/widget.js: %v", err)
+	}
+	if !strings.Contains(string(widget), "console.log") {
+		t.Errorf("widget.js = %q, missing expected content", widget)
+	}
+
+	// The theme's own static/ output must still be there too.
+	if exists, _ := afero.Exists(destFs, "/robots.txt"); !exists {
+		t.Error("expected theme's own static/robots.txt to still be copied")
+	}
+}
 
 func mustReadFile(t *testing.T, path string) string {
 	t.Helper()

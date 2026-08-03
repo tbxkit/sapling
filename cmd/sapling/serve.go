@@ -15,7 +15,7 @@ var serveCmd = &cobra.Command{
 	Use:   "serve",
 	Short: "Serve the site locally, rebuilding and live-reloading as you edit",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return ssg.Serve(serveSource, servePort)
+		return ssg.Serve(serveSource, servePort, ssg.Options{ExtraStatic: tebexExtraStatic()})
 	},
 }
 

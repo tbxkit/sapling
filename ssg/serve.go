@@ -22,9 +22,13 @@ const liveReloadScript = `<script>(function(){
 // Serve builds sourceDir into memory and serves it on port, rebuilding
 // (into a fresh in-memory filesystem, swapped in atomically) whenever a
 // source file changes, and pushing a live-reload signal to connected
-// browsers over SSE. It blocks until the server exits.
-func Serve(sourceDir string, port int) error {
-	s := &devServer{sourceDir: sourceDir, bcast: newBroadcaster()}
+// browsers over SSE. It blocks until the server exits. opts.Minify is
+// always treated as false regardless of what's passed in — a dev server
+// should show unminified output — but opts.ExtraStatic is respected, so an
+// application can serve the same extra asset sources it builds with.
+func Serve(sourceDir string, port int, opts Options) error {
+	opts.Minify = false
+	s := &devServer{sourceDir: sourceDir, opts: opts, bcast: newBroadcaster()}
 	if err := s.rebuild(); err != nil {
 		return fmt.Errorf("initial build failed: %w", err)
 	}
@@ -56,13 +60,14 @@ func Serve(sourceDir string, port int) error {
 
 type devServer struct {
 	sourceDir string
+	opts      Options
 	fsVal     atomic.Value // afero.Fs
 	bcast     *broadcaster
 }
 
 func (s *devServer) rebuild() error {
 	fs := afero.NewMemMapFs()
-	if err := BuildFS(s.sourceDir, fs, "/", Options{Minify: false}); err != nil {
+	if err := BuildFS(s.sourceDir, fs, "/", s.opts); err != nil {
 		return err
 	}
 	s.fsVal.Store(fs)

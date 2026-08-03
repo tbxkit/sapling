@@ -3,3 +3,12 @@
     <p>&copy; {{ date()|date("Y") }} {{ store.name|default(theme.name) }} — built with Sapling.</p>
   </div>
 </footer>
+<script>
+  // Set a real Headless API token here to make basket.js talk to your
+  // store; without one, it logs a notice and stays inactive so this demo
+  // theme still builds and serves cleanly with no store behind it.
+  window.__saplingTebex = {
+    // token: "your-headless-api-token",
+  };
+</script>
+<script type="module" src="/tebex/basket.js"></script>

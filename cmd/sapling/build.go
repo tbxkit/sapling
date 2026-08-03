@@ -21,7 +21,7 @@ var buildCmd = &cobra.Command{
 	Short: "Compile a theme's templates/ into static HTML",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		start := time.Now()
-		opts := ssg.Options{Minify: buildMinify}
+		opts := ssg.Options{Minify: buildMinify, ExtraStatic: tebexExtraStatic()}
 		if err := ssg.BuildFS(buildSource, afero.NewOsFs(), buildDest, opts); err != nil {
 			return fmt.Errorf("build failed: %w", err)
 		}

@@ -2,7 +2,9 @@ package ssg
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,6 +20,16 @@ type Options struct {
 	// Minify runs rendered HTML and copied/generated CSS/JS through
 	// tdewolff/minify before writing.
 	Minify bool
+
+	// ExtraStatic merges additional file sources into a build's static
+	// output, each under destRoot joined with its map key as a path
+	// prefix (an empty-string key merges directly into destRoot). ssg
+	// itself has no opinion on what these sources are — the theme's own
+	// static/ directory (copied unconditionally, see BuildFS) is handled
+	// separately from this. This exists so an application built on ssg
+	// can inject its own asset bundles (e.g. a Go embed.FS) into a build
+	// without ssg needing to know anything about them.
+	ExtraStatic map[string]fs.FS
 }
 
 // Build turns a sourceDir (templates/, partials/, static/, sapling.yaml)
@@ -62,8 +74,14 @@ func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) e
 		}
 	}
 
-	if err := copyDirFS(staticDir, destFs, destRoot, opts); err != nil {
+	if err := copyFS(os.DirFS(staticDir), destFs, destRoot, opts); err != nil {
 		return fmt.Errorf("copy static: %w", err)
+	}
+
+	for prefix, srcFS := range opts.ExtraStatic {
+		if err := copyFS(srcFS, destFs, path.Join(destRoot, prefix), opts); err != nil {
+			return fmt.Errorf("copy extra static %q: %w", prefix, err)
+		}
 	}
 
 	return nil
@@ -208,10 +226,15 @@ func outputPathForTemplate(destRoot, name string) string {
 	return path.Join(destRoot, rel, "index.html")
 }
 
-func copyDirFS(srcDir string, destFs afero.Fs, destRoot string, opts Options) error {
-	info, err := os.Stat(srcDir)
+// copyFS copies every file in srcFS into destFs under destRoot, minifying
+// CSS/JS along the way when opts.Minify is set. srcFS not existing at all
+// (fs.ErrNotExist from its root) is not an error — e.g. a theme with no
+// static/ directory — but srcFS existing as a non-directory is refused by
+// fs.WalkDir itself.
+func copyFS(srcFS fs.FS, destFs afero.Fs, destRoot string, opts Options) error {
+	info, err := fs.Stat(srcFS, ".")
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
 		return err
@@ -219,20 +242,19 @@ func copyDirFS(srcDir string, destFs afero.Fs, destRoot string, opts Options) er
 	if !info.IsDir() {
 		return nil
 	}
-	return filepath.WalkDir(srcDir, func(p string, d os.DirEntry, err error) error {
+	return fs.WalkDir(srcFS, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(srcDir, p)
-		if err != nil {
-			return err
+		if p == "." {
+			return nil
 		}
-		target := path.Join(destRoot, filepath.ToSlash(rel))
+		target := path.Join(destRoot, filepath.ToSlash(p))
 		if d.IsDir() {
 			return destFs.MkdirAll(target, 0o755)
 		}
 
-		data, err := os.ReadFile(p)
+		data, err := fs.ReadFile(srcFS, p)
 		if err != nil {
 			return err
 		}
@@ -240,7 +262,7 @@ func copyDirFS(srcDir string, destFs afero.Fs, destRoot string, opts Options) er
 			if mediatype, ok := mediaTypeByExt(filepath.Ext(p)); ok {
 				minified, err := minifyBytes(mediatype, data)
 				if err != nil {
-					return fmt.Errorf("minify %s: %w", rel, err)
+					return fmt.Errorf("minify %s: %w", p, err)
 				}
 				data = minified
 			}
