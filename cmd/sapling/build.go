@@ -18,7 +18,7 @@ var (
 
 var buildCmd = &cobra.Command{
 	Use:   "build",
-	Short: "Render content/ + layouts/ into a static site",
+	Short: "Compile a theme's templates/ into static HTML",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		start := time.Now()
 		opts := ssg.Options{Minify: buildMinify}
@@ -31,7 +31,7 @@ var buildCmd = &cobra.Command{
 }
 
 func init() {
-	buildCmd.Flags().StringVar(&buildSource, "source", ".", "project source directory (contains content/, layouts/, static/)")
+	buildCmd.Flags().StringVar(&buildSource, "source", ".", "theme project directory (contains templates/, partials/, static/)")
 	buildCmd.Flags().StringVar(&buildDest, "destination", "public", "output directory for the built site")
 	buildCmd.Flags().BoolVar(&buildMinify, "minify", true, "minify rendered HTML/CSS/JS output")
 }

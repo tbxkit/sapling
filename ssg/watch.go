@@ -19,7 +19,7 @@ type Watcher struct {
 
 const watchDebounce = 150 * time.Millisecond
 
-// Watch starts watching sourceDir's content/, layouts/, and static/
+// Watch starts watching sourceDir's templates/, partials/, and static/
 // subtrees (recursively) plus sourceDir itself (for the config file).
 // onChange is called, from a background goroutine, at most once per
 // debounce window of filesystem activity.
@@ -33,7 +33,7 @@ func Watch(sourceDir string, onChange func()) (*Watcher, error) {
 		fsw.Close()
 		return nil, err
 	}
-	for _, sub := range []string{"content", "layouts", "static"} {
+	for _, sub := range []string{"templates", "partials", "static"} {
 		if err := addRecursive(fsw, filepath.Join(sourceDir, sub)); err != nil {
 			fsw.Close()
 			return nil, err

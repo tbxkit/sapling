@@ -1,4 +1,3 @@
-title: My Test Site
-baseURL: https://example.com
+name: My Test Theme
 params:
-  tagline: A site about testing
+  tagline: A theme fixture for testing

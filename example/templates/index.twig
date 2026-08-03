@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ theme.name }}</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+{% include "partials/header.twig" %}
+<main class="container">
+  <section class="hero">
+    <h1>{{ store.name|default(theme.name) }}</h1>
+    <p>{{ theme.params.tagline }}</p>
+    <p>Welcome, {{ customer.name|default("guest") }}. You have {{ basket.items|length }} item(s) in your basket.</p>
+    <p class="note">This is a theme skeleton. <code>store</code>, <code>basket</code>,
+    <code>package</code>, and <code>customer</code> are placeholders for context a
+    future Tebex compatibility layer will supply — until then they render
+    as empty/default values, as seen above.</p>
+  </section>
+</main>
+{% include "partials/footer.twig" %}
+</body>
+</html>

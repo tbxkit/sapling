@@ -1,4 +1,4 @@
-// Command sapling is the CLI for the sapling static site generator.
+// Command sapling is the CLI for the Sapling Tebex Twig theme compiler.
 package main
 
 import (
@@ -10,7 +10,7 @@ import (
 
 var rootCmd = &cobra.Command{
 	Use:     "sapling",
-	Short:   "A Hugo-style static site generator with Twig templates",
+	Short:   "A Tebex Twig theme compiler",
 	Version: "0.1.0",
 }
 

@@ -1,9 +1,0 @@
-{% extends "_base.twig" %}
-
-{% block content %}
-<article>
-  <h1>{{ page.Title }}</h1>
-  {% if not page.Date.IsZero %}<p class="meta">{{ page.Date|date("Jan 2, 2006") }}</p>{% endif %}
-  {{ page.Content }}
-</article>
-{% endblock %}

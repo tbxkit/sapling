@@ -20,6 +20,6 @@ var serveCmd = &cobra.Command{
 }
 
 func init() {
-	serveCmd.Flags().StringVar(&serveSource, "source", ".", "project source directory (contains content/, layouts/, static/)")
+	serveCmd.Flags().StringVar(&serveSource, "source", ".", "theme project directory (contains templates/, partials/, static/)")
 	serveCmd.Flags().IntVar(&servePort, "port", 8080, "port to serve on")
 }

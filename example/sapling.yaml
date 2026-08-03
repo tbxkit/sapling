@@ -1,4 +1,3 @@
-title: Sapling
-baseURL: https://example.com
+name: Sapling Demo Theme
 params:
-  tagline: A Hugo-style generator with Twig templates
+  tagline: A starter theme for building Tebex storefronts with Sapling

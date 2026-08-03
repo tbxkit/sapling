@@ -95,13 +95,13 @@ h2 {
   color: var(--muted);
 }
 
-.post-list {
+.basket-items {
   list-style: none;
   padding: 0;
   margin: 1rem 0 0;
 }
 
-.post-list li {
+.basket-items li {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -110,19 +110,17 @@ h2 {
   border-bottom: 1px solid var(--border);
 }
 
-.post-list a {
-  color: var(--fg);
-  font-weight: 500;
+.basket-total {
+  font-weight: 600;
+  margin-top: 1rem;
 }
 
-.post-list .date,
-p.meta {
+.note {
   color: var(--muted);
   font-size: 0.875rem;
-  white-space: nowrap;
 }
 
-article code, p code {
+.note code {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 0.25rem;

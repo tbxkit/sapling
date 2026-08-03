@@ -1,0 +1,12 @@
+<html>
+<head><title>Basket - {{ theme.name }}</title></head>
+<body>
+{% if basket.items %}
+<ul>
+{% for item in basket.items %}<li>{{ item.name }}</li>
+{% endfor %}</ul>
+{% else %}
+<p>Your basket is empty.</p>
+{% endif %}
+</body>
+</html>
