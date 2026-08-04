@@ -54,4 +54,19 @@
 // flattens it into the id -> default value map ConfigFunc expects — the
 // piece that lets config() reflect an unmodified Tebex theme export's own
 // declared configuration, not just a caller-supplied map.
+//
+// # Fixtures is not a data model either
+//
+// LoadFixtures (see fixtures.go) reads an opt-in fixtures.json and
+// produces store/basket/package/category/customer render vars so a
+// preview build looks like a populated store instead of empty
+// placeholders. This might look like the Store/Basket/Package data model
+// this package deliberately doesn't own — it isn't. Fixtures is
+// hand-authored, disposable preview data, never fetched from a live
+// Tebex backend and never wired into tebexruntime; its types are named
+// Fixture* specifically so they're never confused with a future live SDK's
+// real model types. It's also unrelated to schema.json/config(): schema.json
+// backs theme-author-configurable settings, fixtures.json backs the
+// storefront content a theme renders — independent concerns that happen to
+// both be theme-root JSON files.
 package tebextheme

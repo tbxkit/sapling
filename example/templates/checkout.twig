@@ -13,8 +13,6 @@
   <p>Package: {{ package.name|default("—") }}</p>
   <p>Price: {{ package.price|default("—") }}</p>
   <p>Customer: {{ customer.email|default("Not signed in") }}</p>
-  <p class="note">This page is a placeholder for the checkout flow — the build
-  here doesn't wire in real store, package, and customer context.</p>
 </main>
 {% include "partials/footer.twig" %}
 </body>

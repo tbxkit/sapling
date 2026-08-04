@@ -1,0 +1,55 @@
+{
+  "store": {
+    "name": "Acme Game Store",
+    "currency": "USD",
+    "categories": [
+      {
+        "id": 1,
+        "slug": "ranks",
+        "name": "Ranks",
+        "packages": [
+          {"id": 201, "identifier": "vip-rank", "name": "VIP Rank", "price": 9.99},
+          {"id": 202, "identifier": "mvp-rank", "name": "MVP Rank", "price": 19.99, "discount": {"applied": true, "original": 24.99}}
+        ]
+      },
+      {
+        "id": 2,
+        "slug": "cosmetics",
+        "name": "Cosmetics",
+        "packages": [
+          {"id": 203, "identifier": "sword-of-testing", "name": "Sword of Testing", "price": 4.99}
+        ]
+      }
+    ]
+  },
+  "categories": [
+    {"id": 1, "slug": "ranks", "name": "Ranks"},
+    {"id": 2, "slug": "cosmetics", "name": "Cosmetics"}
+  ],
+  "category": {
+    "id": 1,
+    "slug": "ranks",
+    "name": "Ranks",
+    "packages": [
+      {"id": 201, "identifier": "vip-rank", "name": "VIP Rank", "price": 9.99},
+      {"id": 202, "identifier": "mvp-rank", "name": "MVP Rank", "price": 19.99, "discount": {"applied": true, "original": 24.99}}
+    ]
+  },
+  "package": {
+    "id": 201,
+    "identifier": "vip-rank",
+    "name": "VIP Rank",
+    "price": 9.99,
+    "purchasable": true,
+    "description": "Unlock VIP perks across the whole network."
+  },
+  "basket": {
+    "ident": "demo-basket",
+    "currency": "USD",
+    "price": 24.96,
+    "packages": [
+      {"id": 201, "identifier": "vip-rank", "name": "VIP Rank", "price": 9.99, "quantity": 1},
+      {"id": 203, "identifier": "sword-of-testing", "name": "Sword of Testing", "price": 4.99, "quantity": 3}
+    ]
+  }
+}

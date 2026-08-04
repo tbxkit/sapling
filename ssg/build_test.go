@@ -87,6 +87,84 @@ func TestBuildFSExtend(t *testing.T) {
 	}
 }
 
+// TestBuildFSExtraVars confirms Options.ExtraVars merges additional render
+// vars into every page's context alongside "theme" — the generic hook
+// cmd/sapling uses to inject tebextheme's fixture data (store/basket/
+// package/...) without ssg needing to know what "fixtures" or "Tebex"
+// means. greeting is a synthetic var, not anything Tebex-specific: this
+// test only proves the mechanism.
+func TestBuildFSExtraVars(t *testing.T) {
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "templates", "index.twig"), []byte("{{ greeting }} {{ theme.name }}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "sapling.yaml"), []byte("name: ExtraVars Theme\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	fs := afero.NewMemMapFs()
+	opts := ssg.Options{ExtraVars: map[string]any{"greeting": "hi"}}
+	if err := ssg.BuildFS(src, fs, "/", opts); err != nil {
+		t.Fatalf("BuildFS with ExtraVars: %v", err)
+	}
+
+	home, err := afero.ReadFile(fs, "/index.html")
+	if err != nil {
+		t.Fatalf("read /index.html: %v", err)
+	}
+	if !strings.Contains(string(home), "hi ExtraVars Theme") {
+		t.Errorf("home page = %q, want ExtraVars merged alongside theme", home)
+	}
+
+	// Without ExtraVars, greeting is genuinely undefined — same
+	// "not silently ignored" guarantee TestBuildFSExtend checks for Extend.
+	plain := afero.NewMemMapFs()
+	if err := ssg.BuildFS(src, plain, "/", ssg.Options{}); err != nil {
+		t.Fatalf("BuildFS without ExtraVars: %v", err)
+	}
+	home, err = afero.ReadFile(plain, "/index.html")
+	if err != nil {
+		t.Fatalf("read /index.html: %v", err)
+	}
+	if strings.Contains(string(home), "hi ") {
+		t.Errorf("home page = %q, want greeting to render empty without ExtraVars", home)
+	}
+}
+
+// TestBuildFSExtraVarsCannotOverrideTheme confirms an ExtraVars entry
+// named "theme" can never shadow the theme's own Config — theme stays
+// authoritative regardless of what an ExtraVars source (e.g. a
+// fixtures.json with an accidental top-level "theme" key) supplies.
+func TestBuildFSExtraVarsCannotOverrideTheme(t *testing.T) {
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "templates", "index.twig"), []byte("{{ theme.name }}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "sapling.yaml"), []byte("name: Real Theme\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	fs := afero.NewMemMapFs()
+	opts := ssg.Options{ExtraVars: map[string]any{"theme": "not the real theme"}}
+	if err := ssg.BuildFS(src, fs, "/", opts); err != nil {
+		t.Fatalf("BuildFS: %v", err)
+	}
+
+	home, err := afero.ReadFile(fs, "/index.html")
+	if err != nil {
+		t.Fatalf("read /index.html: %v", err)
+	}
+	if !strings.Contains(string(home), "Real Theme") {
+		t.Errorf("home page = %q, want theme.name to still resolve to the real Config, not the ExtraVars override", home)
+	}
+}
+
 func mustReadFile(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)

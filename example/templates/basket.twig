@@ -10,16 +10,15 @@
 {% include "partials/header.twig" %}
 <main class="container">
   <h1>Your Basket</h1>
-  {% if basket.items %}
+  {% if basket.packages %}
     <ul class="basket-items">
-    {% for item in basket.items %}
-      <li>{{ item.name }} — {{ item.price }}</li>
+    {% for item in basket.packages %}
+      <li>{{ item.name }} &times; {{ item.quantity|default(1) }} — {{ item.price|money }} {{ basket.currency|default("USD") }}</li>
     {% endfor %}
     </ul>
-    <p class="basket-total">Total: {{ basket.total }}</p>
+    <p class="basket-total">Total: {{ basket.price|default(0)|money }} {{ basket.currency|default("USD") }}</p>
   {% else %}
-    <p class="note">Your basket is empty. This page is a placeholder — the build
-    here doesn't wire real Tebex data in to populate <code>basket</code>.</p>
+    <p class="note">Your basket is empty.</p>
   {% endif %}
 </main>
 {% include "partials/footer.twig" %}

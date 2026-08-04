@@ -39,6 +39,16 @@ type Options struct {
 	// are or where they come from. See Validate's extend parameter for
 	// the same hook during validation.
 	Extend func(*sapling.Sapling)
+
+	// ExtraVars merges additional render vars into every page's context
+	// alongside "theme" (see renderTemplateFS), the same kind of generic,
+	// ssg-doesn't-need-to-understand-it hook Extend and ExtraStatic are:
+	// a caller (e.g. a Tebex compatibility layer supplying store/basket/
+	// package/customer preview data from a fixtures.json) can inject
+	// arbitrary page context without ssg needing to know what "fixtures"
+	// or "Tebex" means. Nil (the default) adds nothing, so a theme that
+	// doesn't use this builds exactly as it did before ExtraVars existed.
+	ExtraVars map[string]any
 }
 
 // Build turns a sourceDir (templates/, partials/, static/, sapling.yaml)
@@ -253,12 +263,22 @@ func isNonPageTemplate(name string) bool {
 
 // renderTemplateFS renders one top-level theme template (e.g.
 // "templates/basket.twig") to its pretty-URL output path, with the
-// theme's own config as the only real context; everything else
-// (store/basket/package/customer) a template references is left as an
-// undefined placeholder until a Tebex compatibility layer supplies it.
+// theme's own config plus opts.ExtraVars as context; anything a template
+// references beyond that (store/basket/package/customer, absent an
+// ExtraVars-supplying caller) is left as an undefined placeholder.
 func renderTemplateFS(eng *sapling.Sapling, name string, cfg *Config, destFs afero.Fs, destRoot string, opts Options) error {
+	// ExtraVars is copied in first and "theme" set after, so a
+	// fixtures.json (or any other ExtraVars source) can never shadow the
+	// theme's own config — theme stays authoritative regardless of what
+	// an ExtraVars key happens to be named.
+	vars := make(map[string]any, len(opts.ExtraVars)+1)
+	for k, v := range opts.ExtraVars {
+		vars[k] = v
+	}
+	vars["theme"] = cfg
+
 	var buf bytes.Buffer
-	if err := eng.Render(&buf, name, map[string]any{"theme": cfg}); err != nil {
+	if err := eng.Render(&buf, name, vars); err != nil {
 		return err
 	}
 	data := buf.Bytes()

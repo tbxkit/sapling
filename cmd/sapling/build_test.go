@@ -84,7 +84,7 @@ func TestValidatePassesTebexFunctions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	extend, err := tebexExtend(src)
+	extend, _, err := tebexExtend(src)
 	if err != nil {
 		t.Fatalf("tebexExtend: %v", err)
 	}
@@ -149,5 +149,93 @@ func TestBuildResolvesSchemaJSONDefaults(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "Vertical Nav in Sidebar") {
 		t.Errorf("output = %q, want config('nav-style') resolved to schema.json's declared default", out)
+	}
+}
+
+// TestBuildInjectsFixturesJSON proves a theme's fixtures.json reaches
+// rendered templates as real store/basket/package context through the
+// normal `sapling build` command — not just through tebexExtend/
+// ssg.Options.ExtraVars in isolation. Before this feature, store.name,
+// basket.packages, and package.price here would all have rendered as
+// undefined placeholders regardless of what fixtures.json declared.
+func TestBuildInjectsFixturesJSON(t *testing.T) {
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixturesJSON := `{
+  "store": {"name": "Acme Game Store", "currency": "USD"},
+  "basket": {
+    "currency": "USD",
+    "price": 9.99,
+    "packages": [
+      {"id": 201, "identifier": "vip-rank", "name": "VIP Rank", "price": 9.99, "quantity": 1}
+    ]
+  },
+  "package": {"id": 201, "name": "VIP Rank", "price": 9.99}
+}`
+	if err := os.WriteFile(filepath.Join(src, "fixtures.json"), []byte(fixturesJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tpl := `{{ store.name }}
+{% for item in basket.packages %}{{ item.name }} x{{ item.quantity }} {{ item.price|money }}{% endfor %}
+{{ package.name }} {{ package.price|money }}`
+	if err := os.WriteFile(filepath.Join(src, "templates", "index.twig"), []byte(tpl), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dest := filepath.Join(t.TempDir(), "public")
+	source, buildDest, buildMinify = src, dest, false
+	t.Cleanup(func() { source, buildDest, buildMinify = ".", "public", true })
+
+	if err := buildCmd.RunE(buildCmd, nil); err != nil {
+		t.Fatalf("sapling build failed on a theme with fixtures.json: %v", err)
+	}
+
+	out, err := os.ReadFile(filepath.Join(dest, "index.html"))
+	if err != nil {
+		t.Fatalf("read built index.html: %v", err)
+	}
+	got := string(out)
+	if !strings.Contains(got, "Acme Game Store") {
+		t.Errorf("output missing store.name from fixtures.json, got:\n%s", got)
+	}
+	if !strings.Contains(got, "VIP Rank x1 9.99") {
+		t.Errorf("output missing basket.packages loop from fixtures.json, got:\n%s", got)
+	}
+	if !strings.Contains(got, "VIP Rank 9.99") {
+		t.Errorf("output missing package.* from fixtures.json, got:\n%s", got)
+	}
+}
+
+// TestBuildWithoutFixturesJSONHasNoFixtureData confirms a theme with no
+// fixtures.json (the overwhelming majority of themes, including every
+// theme predating this feature) still builds with store/basket/package
+// rendering as plain undefined placeholders, exactly as before ExtraVars
+// existed — no new required file, no behavior change.
+func TestBuildWithoutFixturesJSONHasNoFixtureData(t *testing.T) {
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tpl := `[{{ store.name|default("no store") }}][{{ basket.packages|length }}]`
+	if err := os.WriteFile(filepath.Join(src, "templates", "index.twig"), []byte(tpl), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dest := filepath.Join(t.TempDir(), "public")
+	source, buildDest, buildMinify = src, dest, false
+	t.Cleanup(func() { source, buildDest, buildMinify = ".", "public", true })
+
+	if err := buildCmd.RunE(buildCmd, nil); err != nil {
+		t.Fatalf("sapling build failed on a theme with no fixtures.json: %v", err)
+	}
+
+	out, err := os.ReadFile(filepath.Join(dest, "index.html"))
+	if err != nil {
+		t.Fatalf("read built index.html: %v", err)
+	}
+	if !strings.Contains(string(out), "[no store][0]") {
+		t.Errorf("output = %q, want store/basket to degrade to their |default fallbacks with no fixtures.json", out)
 	}
 }
