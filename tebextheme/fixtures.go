@@ -3,8 +3,11 @@ package tebextheme
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 )
 
 // Fixtures is compile-time preview data for a theme build: a stand-in for
@@ -52,6 +55,16 @@ type Fixtures struct {
 	// that's all Fixtures models too — building an actual module-rendering
 	// system is a separate, future piece of work.
 	Modules string `json:"modules,omitempty"`
+
+	// Extra holds every other field in the file; see decodeFixture.
+	Extra map[string]any `json:"-"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler; see decodeFixture.
+func (f *Fixtures) UnmarshalJSON(data []byte) (err error) {
+	type plain Fixtures // without this method, or decoding would never end
+	f.Extra, err = decodeFixture(data, (*plain)(f))
+	return err
 }
 
 // FixtureStore mirrors store.* in a real Tebex theme: {{ store.name }},
@@ -69,6 +82,16 @@ type FixtureStore struct {
 	// "pages[]" (a store's nav-page listing), so it's left open-ended
 	// rather than guessed at.
 	Pages []any `json:"pages,omitempty"`
+
+	// Extra holds every other field in the file; see decodeFixture.
+	Extra map[string]any `json:"-"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler; see decodeFixture.
+func (f *FixtureStore) UnmarshalJSON(data []byte) (err error) {
+	type plain FixtureStore // without this method, or decoding would never end
+	f.Extra, err = decodeFixture(data, (*plain)(f))
+	return err
 }
 
 // GetAttr implements sapling.AttrGetter so {{ store.name }} resolves
@@ -98,7 +121,8 @@ func (s *FixtureStore) GetAttr(name string) (any, bool) {
 	case "pages":
 		return s.Pages, true
 	}
-	return nil, false
+	v, ok := s.Extra[name]
+	return v, ok
 }
 
 // FixtureCategory mirrors category.* — both a category detail page's own
@@ -113,6 +137,16 @@ type FixtureCategory struct {
 	DisplayType   string            `json:"displayType"`
 	Subcategories []FixtureCategory `json:"subcategories,omitempty"`
 	Packages      []FixturePackage  `json:"packages,omitempty"`
+
+	// Extra holds every other field in the file; see decodeFixture.
+	Extra map[string]any `json:"-"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler; see decodeFixture.
+func (f *FixtureCategory) UnmarshalJSON(data []byte) (err error) {
+	type plain FixtureCategory // without this method, or decoding would never end
+	f.Extra, err = decodeFixture(data, (*plain)(f))
+	return err
 }
 
 // GetAttr implements sapling.AttrGetter; see FixtureStore.GetAttr.
@@ -137,13 +171,24 @@ func (c FixtureCategory) GetAttr(name string) (any, bool) {
 	case "packages":
 		return c.Packages, true
 	}
-	return nil, false
+	v, ok := c.Extra[name]
+	return v, ok
 }
 
 // FixtureDiscount mirrors package.discount — see FixturePackage.
 type FixtureDiscount struct {
 	Applied  bool    `json:"applied"`
 	Original float64 `json:"original"`
+
+	// Extra holds every other field in the file; see decodeFixture.
+	Extra map[string]any `json:"-"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler; see decodeFixture.
+func (f *FixtureDiscount) UnmarshalJSON(data []byte) (err error) {
+	type plain FixtureDiscount // without this method, or decoding would never end
+	f.Extra, err = decodeFixture(data, (*plain)(f))
+	return err
 }
 
 // GetAttr implements sapling.AttrGetter; see FixtureStore.GetAttr.
@@ -154,7 +199,8 @@ func (d FixtureDiscount) GetAttr(name string) (any, bool) {
 	case "original":
 		return d.Original, true
 	}
-	return nil, false
+	v, ok := d.Extra[name]
+	return v, ok
 }
 
 // FixturePackage mirrors package.* — a single purchasable package, both a
@@ -175,6 +221,16 @@ type FixturePackage struct {
 	Description   string           `json:"description"`
 	Media         []any            `json:"media,omitempty"`
 	CountdownEnds any              `json:"countdownEnds,omitempty"`
+
+	// Extra holds every other field in the file; see decodeFixture.
+	Extra map[string]any `json:"-"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler; see decodeFixture.
+func (f *FixturePackage) UnmarshalJSON(data []byte) (err error) {
+	type plain FixturePackage // without this method, or decoding would never end
+	f.Extra, err = decodeFixture(data, (*plain)(f))
+	return err
 }
 
 // GetAttr implements sapling.AttrGetter; see FixtureStore.GetAttr.
@@ -208,7 +264,8 @@ func (p FixturePackage) GetAttr(name string) (any, bool) {
 	case "countdownEnds":
 		return p.CountdownEnds, true
 	}
-	return nil, false
+	v, ok := p.Extra[name]
+	return v, ok
 }
 
 // FixtureBasketPackage mirrors one entry of basket.packages[] — a package
@@ -226,6 +283,16 @@ type FixtureBasketPackage struct {
 	// Options isn't further specified by the confirmed shape beyond
 	// "options[]", so it's left open-ended rather than guessed at.
 	Options []any `json:"options,omitempty"`
+
+	// Extra holds every other field in the file; see decodeFixture.
+	Extra map[string]any `json:"-"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler; see decodeFixture.
+func (f *FixtureBasketPackage) UnmarshalJSON(data []byte) (err error) {
+	type plain FixtureBasketPackage // without this method, or decoding would never end
+	f.Extra, err = decodeFixture(data, (*plain)(f))
+	return err
 }
 
 // GetAttr implements sapling.AttrGetter; see FixtureStore.GetAttr.
@@ -250,7 +317,8 @@ func (p FixtureBasketPackage) GetAttr(name string) (any, bool) {
 	case "options":
 		return p.Options, true
 	}
-	return nil, false
+	v, ok := p.Extra[name]
+	return v, ok
 }
 
 // FixtureBasket mirrors basket.* — the current session's basket.
@@ -267,6 +335,16 @@ type FixtureBasket struct {
 	// Links isn't further specified by the confirmed shape beyond
 	// "links", so it's left open-ended rather than guessed at.
 	Links any `json:"links,omitempty"`
+
+	// Extra holds every other field in the file; see decodeFixture.
+	Extra map[string]any `json:"-"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler; see decodeFixture.
+func (f *FixtureBasket) UnmarshalJSON(data []byte) (err error) {
+	type plain FixtureBasket // without this method, or decoding would never end
+	f.Extra, err = decodeFixture(data, (*plain)(f))
+	return err
 }
 
 // GetAttr implements sapling.AttrGetter; see FixtureStore.GetAttr.
@@ -296,12 +374,23 @@ func (b *FixtureBasket) GetAttr(name string) (any, bool) {
 	case "links":
 		return b.Links, true
 	}
-	return nil, false
+	v, ok := b.Extra[name]
+	return v, ok
 }
 
 // FixtureIndex mirrors index.* — the storefront home page's own context.
 type FixtureIndex struct {
 	Description string `json:"description"`
+
+	// Extra holds every other field in the file; see decodeFixture.
+	Extra map[string]any `json:"-"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler; see decodeFixture.
+func (f *FixtureIndex) UnmarshalJSON(data []byte) (err error) {
+	type plain FixtureIndex // without this method, or decoding would never end
+	f.Extra, err = decodeFixture(data, (*plain)(f))
+	return err
 }
 
 // GetAttr implements sapling.AttrGetter; see FixtureStore.GetAttr.
@@ -312,7 +401,8 @@ func (i *FixtureIndex) GetAttr(name string) (any, bool) {
 	if name == "description" {
 		return i.Description, true
 	}
-	return nil, false
+	v, ok := i.Extra[name]
+	return v, ok
 }
 
 // FixturePageMessage mirrors page.message — a flash-style notice (e.g. "you
@@ -321,6 +411,16 @@ type FixturePageMessage struct {
 	Type    string `json:"type"`
 	Display bool   `json:"display"`
 	Text    string `json:"text"`
+
+	// Extra holds every other field in the file; see decodeFixture.
+	Extra map[string]any `json:"-"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler; see decodeFixture.
+func (f *FixturePageMessage) UnmarshalJSON(data []byte) (err error) {
+	type plain FixturePageMessage // without this method, or decoding would never end
+	f.Extra, err = decodeFixture(data, (*plain)(f))
+	return err
 }
 
 // GetAttr implements sapling.AttrGetter; see FixtureStore.GetAttr.
@@ -333,7 +433,8 @@ func (m FixturePageMessage) GetAttr(name string) (any, bool) {
 	case "text":
 		return m.Text, true
 	}
-	return nil, false
+	v, ok := m.Extra[name]
+	return v, ok
 }
 
 // FixturePage mirrors page.* — metadata about whichever page is currently
@@ -343,6 +444,16 @@ type FixturePage struct {
 	Category any                 `json:"category"`
 	MetaData any                 `json:"metaData"`
 	Message  *FixturePageMessage `json:"message,omitempty"`
+
+	// Extra holds every other field in the file; see decodeFixture.
+	Extra map[string]any `json:"-"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler; see decodeFixture.
+func (f *FixturePage) UnmarshalJSON(data []byte) (err error) {
+	type plain FixturePage // without this method, or decoding would never end
+	f.Extra, err = decodeFixture(data, (*plain)(f))
+	return err
 }
 
 // GetAttr implements sapling.AttrGetter; see FixtureStore.GetAttr.
@@ -363,7 +474,8 @@ func (p *FixturePage) GetAttr(name string) (any, bool) {
 		}
 		return p.Message, true
 	}
-	return nil, false
+	v, ok := p.Extra[name]
+	return v, ok
 }
 
 // FixtureCustomer mirrors customer.* — the logged-in customer, if any.
@@ -373,6 +485,16 @@ func (p *FixturePage) GetAttr(name string) (any, bool) {
 type FixtureCustomer struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
+
+	// Extra holds every other field in the file; see decodeFixture.
+	Extra map[string]any `json:"-"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler; see decodeFixture.
+func (f *FixtureCustomer) UnmarshalJSON(data []byte) (err error) {
+	type plain FixtureCustomer // without this method, or decoding would never end
+	f.Extra, err = decodeFixture(data, (*plain)(f))
+	return err
 }
 
 // GetAttr implements sapling.AttrGetter; see FixtureStore.GetAttr.
@@ -386,7 +508,28 @@ func (c *FixtureCustomer) GetAttr(name string) (any, bool) {
 	case "email":
 		return c.Email, true
 	}
-	return nil, false
+	v, ok := c.Extra[name]
+	return v, ok
+}
+
+// decodeFixture decodes data into known, a pointer to a struct, and returns
+// the fields known has no place for. Templates can read those as well: real
+// themes use more fields than are modeled here, and dropping one would render
+// the wrong thing without a warning.
+func decodeFixture(data []byte, known any) (map[string]any, error) {
+	if err := json.Unmarshal(data, known); err != nil {
+		return nil, err
+	}
+	var extra map[string]any
+	if err := json.Unmarshal(data, &extra); err != nil {
+		return nil, err
+	}
+	t := reflect.TypeOf(known).Elem()
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		delete(extra, name)
+	}
+	return extra, nil
 }
 
 // LoadFixtures reads sourceDir/fixtures.json. A theme with no fixtures.json
@@ -429,6 +572,7 @@ func (f *Fixtures) RenderVars() map[string]any {
 	if f == nil {
 		return out
 	}
+	maps.Copy(out, f.Extra)
 	if f.Store != nil {
 		out["store"] = f.Store
 	}
