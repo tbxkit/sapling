@@ -106,3 +106,7 @@ extension points.
 go vet ./...
 go test ./...
 ```
+
+## License
+
+[MIT](LICENSE)
