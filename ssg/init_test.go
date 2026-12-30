@@ -113,4 +113,3 @@ func TestInitFSRefusesExistingTemplatesDir(t *testing.T) {
 		t.Errorf("err = %q, want it to mention templates/", err)
 	}
 }
-
