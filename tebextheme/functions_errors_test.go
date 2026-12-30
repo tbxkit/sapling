@@ -1,6 +1,7 @@
 package tebextheme_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tbxkit/sapling"
@@ -35,6 +36,10 @@ func TestNilRendersEmpty(t *testing.T) {
 		{"__(page.title)", ""},
 		{"__(null)", ""},
 		{"__(page.title)|default('Home')", "Home"},
+		{"asset(store.logo)", ""}, // not the bare base URL, which is no asset
+		{"asset(null)|default('/none.png')", "/none.png"},
+		{"_p(page.title, 3)", ""},
+		{"_p(':count items', basket.count)", " items"},
 	}
 	for _, c := range cases {
 		eng := sapling.New(sapling.MapLoader{"t.twig": "[{{ " + c.expr + " }}]"})
@@ -51,11 +56,49 @@ func TestNilRendersEmpty(t *testing.T) {
 func TestWrongTypesStillError(t *testing.T) {
 	for _, expr := range []string{
 		"''|money", "true|money", "[]|money", "{}|money", "__(5)", "__(true)", "__([])",
+		"'9,99'|money", "'9.99 USD'|money", "'nan'|money", "'inf'|money", "'0x10'|money", "'.'|money",
+		"asset(true)", "_p(5, 1)",
 	} {
 		eng := sapling.New(sapling.MapLoader{"t.twig": "{{ " + expr + " }}"})
 		tebextheme.Register(eng, tebextheme.Options{})
 		if out, err := eng.RenderString("t.twig", nil); err == nil {
 			t.Errorf("%s = %q, want an error", expr, out)
+		}
+	}
+}
+
+// TestMoneyFilterNumericString covers a price that arrives as text, as
+// JSON prices often do, or that was already formatted once.
+func TestMoneyFilterNumericString(t *testing.T) {
+	for expr, want := range map[string]string{
+		"'9.99'|money":               "9.99",
+		"'5'|money":                  "5.00",
+		"'-5.5'|money":               "-5.50",
+		"' 7.1 '|money":              "7.10",
+		"'.5'|money":                 "0.50",
+		"9.99|money|money":           "9.99",
+		"('2' * 1.5)|money":          "3.00",
+		"(1|number_format(2))|money": "1.00",
+		"[p, '1']|join('')|money":    "21.00",
+		"'1e3'|money":                "1000.00",
+	} {
+		eng := sapling.New(sapling.MapLoader{"t.twig": "{{ " + expr + " }}"})
+		tebextheme.Register(eng, tebextheme.Options{})
+		if out := mustRender(t, eng, "t.twig", map[string]any{"p": 2}); out != want {
+			t.Errorf("%s = %q, want %q", expr, out, want)
+		}
+	}
+}
+
+// TestUnsupportedFunctions confirms path() and query() fail with an error
+// that says why, instead of a guess at what Tebex would print.
+func TestUnsupportedFunctions(t *testing.T) {
+	for _, name := range []string{"path", "query"} {
+		eng := sapling.New(sapling.MapLoader{"t.twig": "{{ " + name + "('page') }}"})
+		tebextheme.Register(eng, tebextheme.Options{})
+		_, err := eng.RenderString("t.twig", nil)
+		if err == nil || !strings.Contains(err.Error(), name+"(): not supported") {
+			t.Errorf("%s(): err = %v, want it to say the function is not supported", name, err)
 		}
 	}
 }

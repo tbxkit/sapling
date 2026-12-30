@@ -3,6 +3,7 @@ package tebextheme
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -11,7 +12,8 @@ import (
 
 // MoneyFilter implements the `money` filter Tebex's own docs document:
 // {{ 1|money }} -> "1.00". It accepts any of the engine's numeric value
-// types (float64, int, int64), formatting to 2 decimal places — plain
+// types (float64, int, int64) and a string holding just a number ("9.99",
+// the engine's numeric strings), formatting to 2 decimal places — plain
 // formatting only, no currency symbol and no live conversion, since
 // Tebex itself owns that logic.
 //
@@ -29,20 +31,36 @@ func MoneyFilter(v any, _ []any) (any, error) {
 		return strconv.FormatFloat(float64(t), 'f', 2, 64), nil
 	case int:
 		return strconv.FormatFloat(float64(t), 'f', 2, 64), nil
+	case string:
+		if s := strings.TrimSpace(t); numericString.MatchString(s) {
+			if f, err := strconv.ParseFloat(s, 64); err == nil {
+				return strconv.FormatFloat(f, 'f', 2, 64), nil
+			}
+		}
+		return nil, fmt.Errorf("money filter: %q is not a numeric amount", t)
 	default:
 		return nil, fmt.Errorf("money filter: %T is not a numeric amount", v)
 	}
 }
 
+// numericString is what PHP accepts as a numeric string. It is stricter
+// than strconv.ParseFloat, which also takes "inf", "nan" and hexadecimal.
+var numericString = regexp.MustCompile(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
+
 // AssetFunc returns the asset() function Tebex's own docs document:
 // "Returns the full url path of an asset from within your template",
 // e.g. {{ asset('style.css') }}. It's a plain URL join against baseURL —
 // where a theme's built assets actually live is entirely up to the
-// caller, this package has no opinion on hosting.
+// caller, this package has no opinion on hosting. A nil name renders as an
+// empty string for the same reason as in MoneyFilter: the bare base URL
+// isn't an asset.
 func AssetFunc(baseURL string) sapling.FunctionFunc {
 	return func(args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, fmt.Errorf("asset(): expects 1 argument, got 0")
+		}
+		if args[0] == nil {
+			return "", nil
 		}
 		name, ok := args[0].(string)
 		if !ok {
@@ -106,17 +124,38 @@ func TranslateFunc(dict map[string]string) sapling.FunctionFunc {
 // doesn't have — PluralFunc only does the one part it can do generically:
 // substituting ":count" in the given string with the count. A caller
 // that needs real plural word forms should register its own function
-// instead of this one.
+// instead of this one. A nil string renders as an empty string, and a nil
+// count as nothing in place of ":count", for the same reason as in
+// MoneyFilter.
 func PluralFunc() sapling.FunctionFunc {
 	return func(args []any) (any, error) {
 		if len(args) < 2 {
 			return nil, fmt.Errorf("_p(): expects 2 arguments, got %d", len(args))
 		}
+		if args[0] == nil {
+			return "", nil
+		}
 		s, ok := args[0].(string)
 		if !ok {
 			return nil, fmt.Errorf("_p(): expected a string as the first argument, got %T", args[0])
 		}
-		return strings.ReplaceAll(s, ":count", fmt.Sprint(args[1])), nil
+		count := ""
+		if args[1] != nil {
+			count = fmt.Sprint(args[1])
+		}
+		return strings.ReplaceAll(s, ":count", count), nil
+	}
+}
+
+// unsupportedFunc is a function Tebex's docs list without saying enough to
+// implement it: path() ("Returns the full url path of the current page")
+// and query() ("Returns a GET parameter from the current url") document no
+// arguments, result format, or behavior for a missing value, and a static
+// build has no current request to take them from. Failing with the reason
+// beats guessing; a caller that knows better can register its own.
+func unsupportedFunc(name string) sapling.FunctionFunc {
+	return func([]any) (any, error) {
+		return nil, fmt.Errorf("%s(): not supported: it depends on the visitor's request, which a static build doesn't have", name)
 	}
 }
 
@@ -132,7 +171,8 @@ type Options struct {
 }
 
 // Register wires every function/filter this package provides into eng in
-// one call: money, asset(), config(), __(), _p(). It's a convenience
+// one call: money, asset(), config(), __(), _p(), plus path() and query()
+// as functions that only report they aren't supported. It's a convenience
 // only — each piece (MoneyFilter, AssetFunc, ConfigFunc, TranslateFunc,
 // PluralFunc) can be registered individually instead via eng.AddFilter/
 // AddFunction if a caller only wants some of them.
@@ -142,4 +182,6 @@ func Register(eng *sapling.Sapling, opts Options) {
 	eng.AddFunction("config", ConfigFunc(opts.Config))
 	eng.AddFunction("__", TranslateFunc(opts.Translations))
 	eng.AddFunction("_p", PluralFunc())
+	eng.AddFunction("path", unsupportedFunc("path"))
+	eng.AddFunction("query", unsupportedFunc("query"))
 }
