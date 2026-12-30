@@ -65,7 +65,8 @@
 //     resolution instead of the default reflection-based field/method
 //     lookup, and — since it takes over resolution entirely — also
 //     blocks arbitrary obj.method(args) call-syntax reflection on that
-//     type. This is the recommended shape for structured external data.
+//     type, attribute(obj, 'method', args) included. This is the
+//     recommended shape for structured external data.
 //   - Loader resolves a template name to its source; FilesystemLoader and
 //     MapLoader are the two built-in implementations.
 package sapling

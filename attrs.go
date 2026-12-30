@@ -9,14 +9,15 @@ import "reflect"
 // engine never reflects into the type at all.
 //
 // A type implementing AttrGetter also can't be reached around via
-// explicit obj.method(args) call syntax; see evalGetAttr.
+// explicit obj.method(args) call syntax or attribute(); see callAttr.
 type AttrGetter interface {
 	// GetAttr returns the value for attribute name and whether name is a
 	// known attribute at all.
 	GetAttr(name string) (any, bool)
 }
 
-// resolveAttr resolves obj.attr / obj[attr] (non-call attribute access).
+// resolveAttr resolves obj.attr / obj[attr] / attribute(obj, attr)
+// (non-call attribute access).
 // Resolution order:
 //  1. obj.(AttrGetter), if implemented — exclusive, no reflection.
 //  2. Map index, if obj is a map.
