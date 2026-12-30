@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"mime"
+	"net"
+	"net/http"
 	"os"
 	"path"
 	"sync"
@@ -19,16 +21,21 @@ const liveReloadScript = `<script>(function(){
 	es.onmessage = function(e) { if (e.data === "reload") { location.reload(); } };
 })();</script>`
 
-// Serve builds sourceDir into memory and serves it on port, rebuilding
+// Serve builds sourceDir into memory and serves it on addr (host:port, as
+// for net.Listen; an empty host means every network interface), rebuilding
 // (into a fresh in-memory filesystem, swapped in atomically) whenever a
 // source file changes, and pushing a live-reload signal to connected
-// browsers over SSE. It blocks until the server exits. opts.Minify is
-// always treated as false regardless of what's passed in — a dev server
-// should show unminified output — but opts.ExtraStatic is respected, so an
+// browsers over SSE. It blocks until the server exits.
+//
+// load supplies the Options and is called before every build, so whatever
+// it reads from the theme (e.g. preview data for ExtraVars) follows edits
+// like the templates do. If it fails, or the build does, the error is
+// printed and the last good build stays up; only the first build's failure
+// is returned. Options.Minify is always treated as false — a dev server
+// should show unminified output — but ExtraStatic is respected, so an
 // application can serve the same extra asset sources it builds with.
-func Serve(sourceDir string, port int, opts Options) error {
-	opts.Minify = false
-	s := &devServer{sourceDir: sourceDir, opts: opts, bcast: newBroadcaster()}
+func Serve(sourceDir, addr string, load func() (Options, error)) error {
+	s := &devServer{sourceDir: sourceDir, load: load, bcast: newBroadcaster()}
 	if err := s.rebuild(); err != nil {
 		return fmt.Errorf("initial build failed: %w", err)
 	}
@@ -53,21 +60,42 @@ func Serve(sourceDir string, port int, opts Options) error {
 	r.GET("/__sapling/events", s.handleEvents)
 	r.NoRoute(s.serveFile)
 
-	addr := fmt.Sprintf(":%d", port)
-	fmt.Printf("Sapling dev server watching %s at http://localhost%s\n", sourceDir, addr)
-	return r.Run(addr)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Sapling dev server watching %s at %s\n", sourceDir, serveURL(ln.Addr().String()))
+	return http.Serve(ln, r)
+}
+
+// serveURL is the URL to open for a server listening on addr, an
+// ip:port. Loopback and all-interfaces addresses are shown as localhost.
+func serveURL(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "http://" + addr
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 type devServer struct {
 	sourceDir string
-	opts      Options
+	load      func() (Options, error)
 	fsVal     atomic.Value // afero.Fs
 	bcast     *broadcaster
 }
 
 func (s *devServer) rebuild() error {
+	opts, err := s.load()
+	if err != nil {
+		return err
+	}
+	opts.Minify = false
 	fs := afero.NewMemMapFs()
-	if err := BuildFS(s.sourceDir, fs, "/", s.opts); err != nil {
+	if err := BuildFS(s.sourceDir, fs, "/", opts); err != nil {
 		return err
 	}
 	s.fsVal.Store(fs)

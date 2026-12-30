@@ -20,5 +20,5 @@
 // hook a caller uses to register a compatibility layer's filters,
 // functions, and globals onto the engine before anything renders, and
 // Options.ExtraVars supplies the data itself. BuildFS, Serve, and Validate
-// all take the same Options.
+// all work with the same Options.
 package ssg
