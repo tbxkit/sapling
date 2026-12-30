@@ -20,6 +20,46 @@ func TestMoneyFilterNonNumeric(t *testing.T) {
 	}
 }
 
+// TestNilRendersEmpty covers a value the theme's data leaves out: money
+// and __() render nothing for it instead of aborting the page, and don't
+// make up a price or text. The result is an ordinary empty string, so a
+// |default fallback still applies.
+func TestNilRendersEmpty(t *testing.T) {
+	cases := []struct {
+		expr string
+		want string
+	}{
+		{"basket.price|money", ""},
+		{"null|money", ""},
+		{"basket.price|money|default('free')", "free"},
+		{"__(page.title)", ""},
+		{"__(null)", ""},
+		{"__(page.title)|default('Home')", "Home"},
+	}
+	for _, c := range cases {
+		eng := sapling.New(sapling.MapLoader{"t.twig": "[{{ " + c.expr + " }}]"})
+		tebextheme.Register(eng, tebextheme.Options{Translations: map[string]string{"": "wrong"}})
+		if out := mustRender(t, eng, "t.twig", nil); out != "["+c.want+"]" {
+			t.Errorf("%s = %q, want %q", c.expr, out, "["+c.want+"]")
+		}
+	}
+}
+
+// TestWrongTypesStillError confirms only nil is let through: any other
+// value money or __() can't handle is a mistake in the theme, and is
+// reported as one.
+func TestWrongTypesStillError(t *testing.T) {
+	for _, expr := range []string{
+		"''|money", "true|money", "[]|money", "{}|money", "__(5)", "__(true)", "__([])",
+	} {
+		eng := sapling.New(sapling.MapLoader{"t.twig": "{{ " + expr + " }}"})
+		tebextheme.Register(eng, tebextheme.Options{})
+		if out, err := eng.RenderString("t.twig", nil); err == nil {
+			t.Errorf("%s = %q, want an error", expr, out)
+		}
+	}
+}
+
 func TestMoneyFilterNegativeAndZero(t *testing.T) {
 	loader := sapling.MapLoader{"t.twig": `{{ neg|money }} {{ zero|money }}`}
 	eng := sapling.New(loader)

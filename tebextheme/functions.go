@@ -14,8 +14,15 @@ import (
 // types (float64, int, int64), formatting to 2 decimal places — plain
 // formatting only, no currency symbol and no live conversion, since
 // Tebex itself owns that logic.
+//
+// nil (a price the page's data doesn't have) renders as an empty string.
+// Tebex doesn't document what it does here; this is a deliberate choice
+// not to show a price, such as 0.00, that nobody set. Any other
+// non-numeric value is an error.
 func MoneyFilter(v any, _ []any) (any, error) {
 	switch t := v.(type) {
+	case nil:
+		return "", nil
 	case float64:
 		return strconv.FormatFloat(t, 'f', 2, 64), nil
 	case int64:
@@ -69,11 +76,16 @@ func ConfigFunc(params map[string]any) sapling.FunctionFunc {
 // settings", e.g. {{ __('Redeem coupons / gift cards') }}. dict is a
 // plain key -> translated-string lookup the caller supplies; a key with
 // no entry falls back to itself, so an untranslated template still
-// renders sensibly instead of erroring.
+// renders sensibly instead of erroring. A nil key renders as an empty
+// string for the same reason as in MoneyFilter; any other non-string is an
+// error.
 func TranslateFunc(dict map[string]string) sapling.FunctionFunc {
 	return func(args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, fmt.Errorf("__(): expects 1 argument, got 0")
+		}
+		if args[0] == nil {
+			return "", nil
 		}
 		key, ok := args[0].(string)
 		if !ok {
