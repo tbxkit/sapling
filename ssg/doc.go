@@ -15,8 +15,9 @@
 //
 // ssg has no Tebex-specific knowledge of its own — a template that
 // references store/basket/package data renders with only the theme's own
-// config in scope until a caller supplies the rest. Options.Extend (and
-// Validate's extend parameter) is the hook a caller uses to register a
-// compatibility layer's filters, functions, and globals onto the engine
-// before anything renders.
+// config in scope until a caller supplies the rest. Options.Extend is the
+// hook a caller uses to register a compatibility layer's filters,
+// functions, and globals onto the engine before anything renders, and
+// Options.ExtraVars supplies the data itself. BuildFS, Serve, and Validate
+// all take the same Options.
 package ssg

@@ -13,7 +13,7 @@ import (
 // TestValidateOK confirms a healthy theme reports OK, with every page
 // template discovered and no issues.
 func TestValidateOK(t *testing.T) {
-	report, err := ssg.Validate(filepath.Join("testdata", "site"), nil)
+	report, err := ssg.Validate(filepath.Join("testdata", "site"), ssg.Options{})
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
@@ -33,7 +33,7 @@ func TestValidateOK(t *testing.T) {
 // include (index.twig) and a template that extends itself
 // (basket.twig), and both must be reported in one run.
 func TestValidateReportsAllIssues(t *testing.T) {
-	report, err := ssg.Validate(filepath.Join("testdata", "broken-site"), nil)
+	report, err := ssg.Validate(filepath.Join("testdata", "broken-site"), ssg.Options{})
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
@@ -67,8 +67,8 @@ func TestValidateReportsAllIssues(t *testing.T) {
 	}
 }
 
-// TestValidateExtend confirms Validate applies the same extend hook
-// BuildFS's Options.Extend does, and that doing so keeps Validate's "safe
+// TestValidateExtend confirms Validate applies the same Options.Extend
+// hook BuildFS does, and that doing so keeps Validate's "safe
 // to Build" guarantee true: a template using an extend-registered filter
 // must not be reported as broken.
 func TestValidateExtend(t *testing.T) {
@@ -87,7 +87,7 @@ func TestValidateExtend(t *testing.T) {
 		})
 	}
 
-	withoutExtend, err := ssg.Validate(src, nil)
+	withoutExtend, err := ssg.Validate(src, ssg.Options{})
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestValidateExtend(t *testing.T) {
 		t.Fatal("expected the undefined shout filter to be reported without extend")
 	}
 
-	withExtend, err := ssg.Validate(src, shout)
+	withExtend, err := ssg.Validate(src, ssg.Options{Extend: shout})
 	if err != nil {
 		t.Fatalf("Validate with extend: %v", err)
 	}
@@ -104,10 +104,52 @@ func TestValidateExtend(t *testing.T) {
 	}
 }
 
+// TestValidateExtraVars confirms Validate renders with the same
+// Options.ExtraVars BuildFS does: a template that only works once the vars
+// are present must not be reported as broken, one that only breaks once
+// they are must be, and "theme" stays the theme's own config either way.
+func TestValidateExtraVars(t *testing.T) {
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"needs-vars.twig":  "{{ price * 2 }}",
+		"breaks-with.twig": "{% if price %}{{ price|nope }}{% endif %}",
+		"theme.twig":       "{{ theme.name|upper }}{% if theme.name == 'fake' %}{{ 1|nope }}{% endif %}",
+	}
+	for name, tpl := range files {
+		if err := os.WriteFile(filepath.Join(src, "templates", name), []byte(tpl), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	broken := func(opts ssg.Options) string {
+		t.Helper()
+		report, err := ssg.Validate(src, opts)
+		if err != nil {
+			t.Fatalf("Validate: %v", err)
+		}
+		var names []string
+		for _, issue := range report.Issues {
+			names = append(names, issue.Template)
+		}
+		return strings.Join(names, ",")
+	}
+
+	if got, want := broken(ssg.Options{}), "templates/needs-vars.twig"; got != want {
+		t.Errorf("without ExtraVars: broken = %q, want %q", got, want)
+	}
+	vars := map[string]any{"price": 2, "theme": map[string]any{"name": "fake"}}
+	if got, want := broken(ssg.Options{ExtraVars: vars}), "templates/breaks-with.twig"; got != want {
+		t.Errorf("with ExtraVars: broken = %q, want %q", got, want)
+	}
+}
+
 // TestValidateMissingSourceDir confirms a nonexistent theme directory
 // produces a clear, actionable error instead of a raw OS error.
 func TestValidateMissingSourceDir(t *testing.T) {
-	_, err := ssg.Validate(filepath.Join("testdata", "does-not-exist"), nil)
+	_, err := ssg.Validate(filepath.Join("testdata", "does-not-exist"), ssg.Options{})
 	if err == nil {
 		t.Fatal("expected an error for a missing source directory")
 	}

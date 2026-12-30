@@ -25,11 +25,11 @@ clean, 1 if problems were found, 2 if validate itself couldn't run.`,
   sapling validate --source my-theme`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		extend, _, err := tebexExtend(source)
+		extend, vars, err := tebexExtend(source)
 		if err != nil {
 			return &cliError{code: 2, err: fmt.Errorf("validate failed: %w", err)}
 		}
-		report, err := ssg.Validate(source, extend)
+		report, err := ssg.Validate(source, ssg.Options{Extend: extend, ExtraVars: vars})
 		if err != nil {
 			return &cliError{code: 2, err: fmt.Errorf("validate failed: %w", err)}
 		}

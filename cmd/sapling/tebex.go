@@ -12,11 +12,10 @@ import (
 // things ssg needs to build/serve/validate a Tebex theme without ever
 // importing tebextheme itself:
 //
-//   - the composition-boundary hook ssg.Options.Extend and ssg.Validate's
-//     extend parameter both take: a closure that registers tebextheme's
-//     Tebex-specific filters and functions (money, asset, config, __, _p)
-//     on an engine, with config() backed by the theme's own declared
-//     schema.json defaults when it has one.
+//   - the composition-boundary hook ssg.Options.Extend takes: a closure
+//     that registers tebextheme's Tebex-specific filters and functions
+//     (money, asset, config, __, _p) on an engine, with config() backed by
+//     the theme's own declared schema.json defaults when it has one.
 //   - the render vars ssg.Options.ExtraVars takes: store/basket/package/
 //     category/customer preview data flattened from the theme's own
 //     fixtures.json, when it has one.

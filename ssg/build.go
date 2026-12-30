@@ -36,8 +36,7 @@ type Options struct {
 	// after creation, before anything is rendered — the hook a caller
 	// uses to register additional filters/functions/tags/globals (e.g. a
 	// Tebex compatibility layer) without ssg needing to know what they
-	// are or where they come from. See Validate's extend parameter for
-	// the same hook during validation.
+	// are or where they come from. Validate applies it too.
 	Extend func(*sapling.Sapling)
 
 	// ExtraVars merges additional render vars into every page's context

@@ -55,7 +55,7 @@ func TestValidateReportsDuplicateOutputPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	report, err := ssg.Validate(src, nil)
+	report, err := ssg.Validate(src, ssg.Options{})
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
