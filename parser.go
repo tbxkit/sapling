@@ -591,8 +591,9 @@ func (p *parser) parseConditional() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
+		// support Twig's `cond ? yes` (omitted "no" branch is an empty string)
 		if !p.isPunct(":") {
-			return nil, p.errorf(p.cur().line, "expected ':' in ternary expression, got %q", p.cur().val)
+			return &conditionalExpr{baseExpr{line}, cond, yes, &literalExpr{baseExpr{line}, ""}}, nil
 		}
 		p.advance()
 		no, err := p.parseConditional()
