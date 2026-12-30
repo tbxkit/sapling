@@ -115,7 +115,7 @@ func (eng *Sapling) evalStaticString(e Expr, renderScope *scope) (string, error)
 	if err != nil {
 		return "", err
 	}
-	s, ok := v.(string)
+	s, ok := unwrapSafe(v).(string)
 	if !ok {
 		return "", fmt.Errorf("expected a string template name, got %T", v)
 	}

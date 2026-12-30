@@ -243,7 +243,7 @@ func (st *execState) evalTemplateName(e Expr) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s, ok := v.(string)
+	s, ok := unwrapSafe(v).(string)
 	if !ok {
 		return "", &TemplateError{Line: e.exprLine(), Msg: "expected a string template name"}
 	}

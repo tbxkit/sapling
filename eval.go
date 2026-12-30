@@ -111,7 +111,7 @@ func (st *execState) evalGetAttr(t *getAttrExpr) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, _ := resolveAttr(obj, attr)
+	v, _ := resolveAttr(obj, unwrapSafe(attr))
 	return v, nil
 }
 
@@ -208,7 +208,7 @@ func (st *execState) evalFuncCall(t *funcCallExpr) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		args[i] = av
+		args[i] = unwrapSafe(av)
 	}
 	return fn(args)
 }
@@ -230,6 +230,12 @@ func (st *execState) evalFilter(t *filterExpr) (any, error) {
 	if !ok {
 		return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("unknown filter %q", t.Name)}
 	}
+	if !keepsSafe[t.Name] {
+		v = unwrapSafe(v)
+		for i := range args {
+			args[i] = unwrapSafe(args[i])
+		}
+	}
 	return fn(v, args)
 }
 
@@ -244,13 +250,13 @@ func (st *execState) evalTest(t *testExpr) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		args[i] = av
+		args[i] = unwrapSafe(av)
 	}
 	fn, ok := st.eng.tests[t.Name]
 	if !ok {
 		return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("unknown test %q", t.Name)}
 	}
-	result, err := fn(v, args)
+	result, err := fn(unwrapSafe(v), args)
 	if err != nil {
 		return nil, err
 	}
@@ -327,6 +333,7 @@ func (st *execState) evalBinary(t *binaryExpr) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	left, right = unwrapSafe(left), unwrapSafe(right)
 	switch t.Op {
 	case "+":
 		return numOp(left, right, '+', t.Line)
@@ -439,7 +446,7 @@ func callMethod(obj any, name string, args []any, line int) (any, error) {
 			in[i] = reflect.Zero(want)
 			continue
 		}
-		av := reflect.ValueOf(a)
+		av := reflect.ValueOf(unwrapSafe(a))
 		if av.Type().AssignableTo(want) {
 			in[i] = av
 		} else if av.CanConvert(want) {
@@ -503,6 +510,8 @@ func isTruthy(v any) bool {
 		return t
 	case string:
 		return t != ""
+	case safeHTML:
+		return t != ""
 	case int:
 		return t != 0
 	case int64:
@@ -522,12 +531,27 @@ func isTruthy(v any) bool {
 
 // safeHTML marks a string as already safe to write into HTML output
 // without further escaping — the result of the `raw` or `escape`/`e`
-// filters. printNode's autoescaping (see exec.go) checks for this type
-// directly; every other filter/operator treats it as a plain string via
-// toDisplayString's unwrap below, so e.g. `x|raw|upper` still works (the
-// safety marker just doesn't survive past that point, matching the
-// simple, non-context-aware autoescaping model this engine implements).
+// filters, a macro, parent(), or a captured {% set %}. printNode's
+// autoescaping (see exec.go) checks for this type directly; operators,
+// tests, functions and other filters get a plain string via unwrapSafe or
+// toDisplayString, so e.g. `x|raw|upper` still works (the safety marker
+// just doesn't survive past that point, matching the simple,
+// non-context-aware autoescaping model this engine implements).
 type safeHTML string
+
+// unwrapSafe turns safeHTML into the plain string it holds and returns any
+// other value unchanged.
+func unwrapSafe(v any) any {
+	if s, ok := v.(safeHTML); ok {
+		return string(s)
+	}
+	return v
+}
+
+// keepsSafe names the filters that must see whether a value is safeHTML:
+// default returns its input or argument as is, nl2br must not escape
+// markup-safe input a second time.
+var keepsSafe = map[string]bool{"default": true, "nl2br": true}
 
 func toDisplayString(v any) string {
 	switch t := v.(type) {
@@ -721,6 +745,7 @@ func compareOp(op string, a, b any, line int) (any, error) {
 }
 
 func deepEqual(a, b any) bool {
+	a, b = unwrapSafe(a), unwrapSafe(b)
 	if a == nil && b == nil {
 		return true
 	}

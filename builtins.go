@@ -683,7 +683,7 @@ func isEmptyValue(v any) bool {
 	if v == nil {
 		return true
 	}
-	switch t := v.(type) {
+	switch t := unwrapSafe(v).(type) {
 	case string:
 		return t == ""
 	case bool:
