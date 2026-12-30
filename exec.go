@@ -9,8 +9,8 @@ import (
 
 // renderNamed resolves name's inheritance chain and renders it to out.
 // The scope chain has, outermost first: engine globals (AddGlobal), then
-// vars (this call's render-specific variables), then each template's own
-// local scope (set/import/from, block/loop bodies). A name defined at an
+// vars (this call's render-specific variables), then the local scope
+// (set/import/from, block/loop bodies). A name defined at an
 // inner level always shadows the same name at an outer one — see the
 // package doc for the full priority rule. It is the shared entrypoint
 // used by both Sapling.Render and {% include %}.
@@ -28,8 +28,8 @@ func (eng *Sapling) renderNamed(name string, vars map[string]any, out io.Writer)
 		return err
 	}
 	root := plan.chain[0]
-	st := &execState{eng: eng, out: out, scope: newScope(root.localScope), plan: plan, autoescape: eng.autoescape}
-	return st.execNodes(root.tmpl.Body)
+	st := &execState{eng: eng, out: out, scope: plan.context, plan: plan, autoescape: eng.autoescape}
+	return root.execTopLevel(st, root.tmpl.Body)
 }
 
 func (st *execState) execNodes(nodes []Node) error {
@@ -138,7 +138,7 @@ func (st *execState) execBlock(t *blockNode) error {
 		return st.execNodes(t.Body)
 	}
 	top := defs[0]
-	childScope := newScope(top.level.localScope)
+	childScope := top.level.blockScope(st.scope)
 	frame := &blockFrame{name: t.Name, index: 0, defs: defs}
 	return st.withScope(childScope).withFrame(frame).execNodes(top.node.Body)
 }
@@ -155,9 +155,11 @@ func (st *execState) execFor(t *forNode) error {
 		}
 		return nil
 	}
+	// Every round shares one scope, so a variable set in one is still there
+	// in the next.
 	n := len(items)
+	child := newScope(st.scope)
 	for i, it := range items {
-		child := newScope(st.scope)
 		if t.KeyName != "" {
 			child.set(t.KeyName, it.Key)
 		}
@@ -173,6 +175,16 @@ func (st *execState) execFor(t *forNode) error {
 		})
 		if err := st.withScope(child).execNodes(t.Body); err != nil {
 			return err
+		}
+	}
+	// Afterwards, only variables that existed before the loop keep what it
+	// set them to. The loop's own variables always go back to what they were.
+	for name, v := range child.vars {
+		if name == t.KeyName || name == t.ValName || name == "loop" {
+			continue
+		}
+		if _, ok := st.scope.get(name); ok {
+			st.scope.set(name, v)
 		}
 	}
 	return nil

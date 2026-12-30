@@ -172,7 +172,7 @@ func (st *execState) evalParentCall() (any, error) {
 	}
 	next := st.frame.defs[idx]
 	var buf strings.Builder
-	childScope := newScope(next.level.localScope)
+	childScope := next.level.blockScope(st.scope)
 	newFrame := &blockFrame{name: st.frame.name, index: idx, defs: st.frame.defs}
 	childSt := st.withOut(&buf).withScope(childScope).withFrame(newFrame)
 	if err := childSt.execNodes(next.node.Body); err != nil {

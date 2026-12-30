@@ -5,27 +5,62 @@ import "fmt"
 // templateLevel is one template file's contribution to a resolved
 // inheritance chain: its own compiled form, the blocks it effectively
 // contributes (its own blocks layered over any it pulled in via `use`),
-// and the local variable scope built from executing its top-level set/
-// import/from statements.
+// and the macros its top-level import/from statements brought in.
 type templateLevel struct {
 	tmpl            *compiledTemplate
 	effectiveBlocks map[string]*blockNode
-	localScope      *scope
+	imports         map[string]any
+}
+
+// execTopLevel executes nodes from the template's top level in st,
+// recording imports as it goes; see blockScope.
+func (l *templateLevel) execTopLevel(st *execState, nodes []Node) error {
+	for _, n := range nodes {
+		if err := st.execNode(n); err != nil {
+			return err
+		}
+		var aliases []string
+		switch t := n.(type) {
+		case *importNode:
+			aliases = []string{t.Alias}
+		case *fromNode:
+			for _, imp := range t.Imports {
+				aliases = append(aliases, imp.Alias)
+			}
+		}
+		for _, alias := range aliases {
+			l.imports[alias], _ = st.scope.get(alias)
+		}
+	}
+	return nil
+}
+
+// blockScope returns the scope for running one of the level's blocks from
+// caller. The block sees every variable as it is there, but a set inside
+// it stays inside. Imports are different: they belong to the template that
+// wrote them, so the level's own come first and two templates in a chain
+// can use the same alias.
+func (l *templateLevel) blockScope(caller *scope) *scope {
+	return newScope(&scope{vars: l.imports, parent: caller})
 }
 
 // renderPlan is a fully resolved extends chain for one entrypoint
 // template: the chain from root ancestor to the entrypoint itself, and a
 // flattened, most-derived-first list of definitions for every block name
-// that appears anywhere in the chain.
+// that appears anywhere in the chain. context is the one variable scope
+// the whole chain shares, as the root template will find it.
 type renderPlan struct {
 	chain     []*templateLevel
 	blockDefs map[string][]blockDef
+	context   *scope
 }
 
 // buildRenderPlan resolves name's extends chain (if any) and `use`
-// pull-ins, and prepares each level's local scope by executing its
-// top-level set/import/from statements against renderScope (engine
-// globals plus this render's vars — see renderNamed).
+// pull-ins, and executes the top-level statements of every template that
+// extends another, against a context on top of renderScope (engine globals
+// plus this render's vars — see renderNamed). The root template's own
+// statements are left to renderNamed, which runs them along with the rest
+// of its body, so each statement runs once.
 func (eng *Sapling) buildRenderPlan(name string, renderScope *scope) (*renderPlan, error) {
 	entry, err := eng.getCompiled(name)
 	if err != nil {
@@ -57,7 +92,7 @@ func (eng *Sapling) buildRenderPlan(name string, renderScope *scope) (*renderPla
 
 	plan := &renderPlan{blockDefs: map[string][]blockDef{}}
 	for _, ct := range chain {
-		level := &templateLevel{tmpl: ct, effectiveBlocks: map[string]*blockNode{}}
+		level := &templateLevel{tmpl: ct, effectiveBlocks: map[string]*blockNode{}, imports: map[string]any{}}
 		for _, u := range ct.Uses {
 			usedName, err := eng.evalStaticString(u.Template, renderScope)
 			if err != nil {
@@ -77,23 +112,6 @@ func (eng *Sapling) buildRenderPlan(name string, renderScope *scope) (*renderPla
 		plan.chain = append(plan.chain, level)
 	}
 
-	// Local scopes are built after every level exists, since a chain of
-	// length 1 is common and there is no cross-level dependency required
-	// (each level only executes its own top-level set/import/from).
-	for _, level := range plan.chain {
-		sc := newScope(renderScope)
-		st := &execState{eng: eng, out: discardWriter{}, scope: sc, plan: plan, autoescape: eng.autoescape}
-		for _, n := range level.tmpl.Body {
-			switch n.(type) {
-			case *setNode, *importNode, *fromNode:
-				if err := st.execNode(n); err != nil {
-					return nil, err
-				}
-			}
-		}
-		level.localScope = sc
-	}
-
 	// Most-derived first: walk leaf -> root.
 	for i := len(plan.chain) - 1; i >= 0; i-- {
 		level := plan.chain[i]
@@ -102,7 +120,50 @@ func (eng *Sapling) buildRenderPlan(name string, renderScope *scope) (*renderPla
 		}
 	}
 
+	// Leaf -> root as well: like Twig, a template runs its own statements
+	// and then hands its context to its parent, so a layout sees what its
+	// child set and has the last word.
+	plan.context = newScope(renderScope)
+	st := &execState{eng: eng, out: discardWriter{}, scope: plan.context, plan: plan, autoescape: eng.autoescape}
+	for i := len(plan.chain) - 1; i > 0; i-- {
+		level := plan.chain[i]
+		if err := level.execTopLevel(st, statements(level.tmpl.Body)); err != nil {
+			return nil, err
+		}
+	}
+
 	return plan, nil
+}
+
+// statements returns the part of nodes that counts at the top level of a
+// template that extends another, where nothing is printed: set, import and
+// from, and any if or for that contains one of those.
+func statements(nodes []Node) []Node {
+	var out []Node
+	for _, n := range nodes {
+		switch t := n.(type) {
+		case *setNode, *importNode, *fromNode:
+			out = append(out, n)
+		case *ifNode:
+			c := &ifNode{baseNode: t.baseNode, Else: statements(t.Else)}
+			keep := len(c.Else) > 0
+			for _, br := range t.Branches {
+				body := statements(br.Body)
+				keep = keep || len(body) > 0
+				c.Branches = append(c.Branches, ifBranch{Cond: br.Cond, Body: body})
+			}
+			if keep {
+				out = append(out, c)
+			}
+		case *forNode:
+			c := *t
+			c.Body, c.Else = statements(t.Body), statements(t.Else)
+			if len(c.Body) > 0 || len(c.Else) > 0 {
+				out = append(out, &c)
+			}
+		}
+	}
+	return out
 }
 
 // evalStaticString evaluates an expression (typically a string literal)

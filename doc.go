@@ -25,8 +25,16 @@
 //  1. Engine globals, registered once via AddGlobal and shared by every
 //     render.
 //  2. Render vars, the map passed to Render/RenderString for this call.
-//  3. Local scope: each template's own top-level set/import/from, plus
-//     nested block and for-loop bodies.
+//  3. Local scope: top-level set/import/from, plus nested block and
+//     for-loop bodies.
+//
+// As in Twig, one local scope runs through a whole extends chain. A
+// template that extends another first executes its own top-level
+// statements, then its parent continues with the result, so a layout sees
+// what its child set and can still change it. A block sees the variables as
+// they are where it is printed; what it sets itself is gone afterwards. A
+// for loop does change variables that existed before it, and drops the ones
+// it introduced. Top-level imports stay with the template that wrote them.
 //
 // A name defined at an inner level shadows the same name at an outer
 // one. {% include ... only %} drops render vars and local scope for the
