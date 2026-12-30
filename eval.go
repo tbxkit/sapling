@@ -105,20 +105,7 @@ func (st *execState) evalGetAttr(t *getAttrExpr) (any, error) {
 				named[k] = v
 			}
 		}
-		if ns, ok := obj.(macroNamespace); ok {
-			mv, ok := ns[name]
-			if !ok {
-				return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("macro %q not found", name)}
-			}
-			return mv.call(args, named)
-		}
-		if _, ok := obj.(AttrGetter); ok {
-			// A type that opts into controlling its own attribute
-			// exposure can't be reached around via reflection: it
-			// exposes attributes, not arbitrary callable methods.
-			return nil, &TemplateError{Line: t.Line, Msg: fmt.Sprintf("cannot call method %q: %T only exposes attributes, not methods", name, obj)}
-		}
-		return callMethod(obj, name, args, t.Line)
+		return callAttr(obj, name, args, named, t.Line)
 	}
 	attr, err := st.eval(t.Attr)
 	if err != nil {
@@ -126,6 +113,53 @@ func (st *execState) evalGetAttr(t *getAttrExpr) (any, error) {
 	}
 	v, _ := resolveAttr(obj, attr)
 	return v, nil
+}
+
+// callAttr performs obj.name(args): a macro call if obj is an imported
+// macro namespace, a method call otherwise.
+func callAttr(obj any, name string, args []any, named map[string]any, line int) (any, error) {
+	if ns, ok := obj.(macroNamespace); ok {
+		mv, ok := ns[name]
+		if !ok {
+			return nil, &TemplateError{Line: line, Msg: fmt.Sprintf("macro %q not found", name)}
+		}
+		return mv.call(args, named)
+	}
+	if _, ok := obj.(AttrGetter); ok {
+		// A type that opts into controlling its own attribute
+		// exposure can't be reached around via reflection: it
+		// exposes attributes, not arbitrary callable methods.
+		return nil, &TemplateError{Line: line, Msg: fmt.Sprintf("cannot call method %q: %T only exposes attributes, not methods", name, obj)}
+	}
+	return callMethod(obj, name, args, line)
+}
+
+// funcAttribute implements Twig's attribute(object, name, arguments): the
+// same lookup as `.`/`[]`, for a name only known at render time. A missing
+// attribute is null, as it is there. Only when name isn't an attribute and
+// arguments isn't empty does it become a method call, going through
+// callAttr so an AttrGetter's own rules can't be bypassed. A macro
+// namespace holds nothing but callables, so it is always called.
+func funcAttribute(args []any) (any, error) {
+	if len(args) < 2 || len(args) > 3 {
+		return nil, fmt.Errorf("attribute(): expects 2 or 3 arguments, got %d", len(args))
+	}
+	obj, attr := args[0], args[1]
+	var callArgs []any
+	if len(args) == 3 && args[2] != nil {
+		list, ok := args[2].([]any)
+		if !ok {
+			return nil, fmt.Errorf("attribute(): expected a list of arguments, got %T", args[2])
+		}
+		callArgs = list
+	}
+	if _, ok := obj.(macroNamespace); !ok {
+		if v, ok := resolveAttr(obj, attr); ok || len(callArgs) == 0 {
+			return v, nil
+		}
+	}
+	name, _ := attr.(string)
+	return callAttr(obj, name, callArgs, nil, 0)
 }
 
 func (st *execState) evalParentCall() (any, error) {

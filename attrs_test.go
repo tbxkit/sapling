@@ -23,8 +23,8 @@ type widget struct {
 func (w widget) Permalink() string { return "/widgets/" + w.Name }
 
 // Greet takes an argument, so it can only be reached via explicit
-// obj.method(args) call syntax (evalGetAttr -> callMethod), never as a
-// bare attribute.
+// obj.method(args) call syntax (evalGetAttr -> callAttr -> callMethod),
+// never as a bare attribute.
 func (w widget) Greet(greeting string) string { return greeting + ", " + w.Name }
 
 // Add exercises callMethod's numeric argument conversion: a Sapling
@@ -108,7 +108,7 @@ func TestTypedIntKeyMapAccessMiss(t *testing.T) {
 }
 
 func TestAttrGetterBlocksMethodCallSyntax(t *testing.T) {
-	// evalGetAttr's documented rule: a type that implements AttrGetter
+	// callAttr's documented rule: a type that implements AttrGetter
 	// can't also be reached via obj.method(args) reflection, even if it
 	// happens to have a same-named Go method.
 	got := mustRenderExpr(t, "s.name", map[string]any{"s": attrGetterStore{Name: "acme"}})

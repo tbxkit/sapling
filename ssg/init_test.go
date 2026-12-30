@@ -48,7 +48,7 @@ func TestInitThenBuildAndValidate(t *testing.T) {
 		t.Fatalf("Init: %v", err)
 	}
 
-	report, err := ssg.Validate(dir, nil)
+	report, err := ssg.Validate(dir, ssg.Options{})
 	if err != nil {
 		t.Fatalf("Validate on a freshly-initialized theme: %v", err)
 	}

@@ -41,7 +41,8 @@
 // The filter/function vocabulary confirmed against Tebex's own
 // documentation and real theme source:
 //
-//   - money: {{ price|money }} -> "1.00" (see MoneyFilter).
+//   - money: {{ price|money }} -> "1.00", or nothing for a price that
+//     isn't there (see MoneyFilter).
 //   - asset(name): joins against a configured base URL (see AssetFunc).
 //   - config(key): looks up a caller-supplied config map (see ConfigFunc).
 //   - __(key), _p(str, count): translation lookup / :count substitution

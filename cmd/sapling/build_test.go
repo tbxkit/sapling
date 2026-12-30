@@ -67,8 +67,8 @@ func TestBuildRegistersTebexFunctions(t *testing.T) {
 }
 
 // TestValidatePassesTebexFunctions proves ssg.Validate, called the same
-// way validateCmd's RunE calls it (source dir, then tebexExtend's
-// resulting closure), doesn't falsely flag a template using
+// way validateCmd's RunE calls it (source dir, then Options holding
+// tebexExtend's results), doesn't falsely flag a template using
 // money/asset/config/__/_p as broken. validateCmd.RunE itself isn't
 // invoked directly here because a failing report makes it os.Exit(1),
 // which would kill the test process — this exercises the same
@@ -84,11 +84,11 @@ func TestValidatePassesTebexFunctions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	extend, _, err := tebexExtend(src)
+	extend, vars, err := tebexExtend(src)
 	if err != nil {
 		t.Fatalf("tebexExtend: %v", err)
 	}
-	report, err := ssg.Validate(src, extend)
+	report, err := ssg.Validate(src, ssg.Options{Extend: extend, ExtraVars: vars})
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}

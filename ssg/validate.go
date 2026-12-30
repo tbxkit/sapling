@@ -2,7 +2,8 @@ package ssg
 
 import (
 	"fmt"
-	"io"
+
+	"github.com/spf13/afero"
 
 	"github.com/tbxkit/sapling"
 )
@@ -49,21 +50,19 @@ func (r *Report) OK() bool { return len(r.Issues) == 0 }
 // silently degrade) a build: an invalid config file, templates that fail
 // to lex/parse, missing include/extends/use targets, circular
 // inheritance, two templates that would render to the same output path,
-// and any other render-time error. It exercises the exact
-// same discovery and render pipeline as BuildFS, so anything Validate
+// any other render-time error, and (with opts.Minify) pages or static
+// files that can't be minified. It exercises the exact same discovery,
+// render, and static-copy pipeline as BuildFS, so anything Validate
 // accepts is safe to Build — but unlike BuildFS, it doesn't stop at the
 // first problem: it keeps checking every discovered template so a single
-// run surfaces everything wrong with the theme. Nothing is written to
-// disk, and templates are rendered with only the theme's own config as
-// context, matching Build's own limitation (see renderTemplateFS).
+// run surfaces everything wrong with the theme's pages. Only the first
+// static file problem is reported. Nothing is written to disk.
 //
-// extend, if non-nil, is applied to the engine before any template is
-// checked — the same hook BuildFS takes as Options.Extend. Passing the
-// same extend a caller passes to BuildFS (e.g. a Tebex compatibility
-// layer's filter/function registration) keeps Validate's "safe to Build"
-// guarantee true: a template using a filter only extend provides isn't
-// falsely reported as broken.
-func Validate(sourceDir string, extend func(*sapling.Sapling)) (*Report, error) {
+// opts are the same Options BuildFS takes, and the "safe to Build"
+// guarantee holds for a build with those same opts: leaving out an Extend
+// or ExtraVars the build uses would falsely report a template relying on
+// them as broken, or miss a problem only their data reaches.
+func Validate(sourceDir string, opts Options) (*Report, error) {
 	if err := checkSourceDir(sourceDir); err != nil {
 		return nil, err
 	}
@@ -93,13 +92,19 @@ func Validate(sourceDir string, extend func(*sapling.Sapling)) (*Report, error) 
 	}
 
 	eng := sapling.New(sapling.NewFilesystemLoader(sourceDir))
-	if extend != nil {
-		extend(eng)
+	if opts.Extend != nil {
+		opts.Extend(eng)
 	}
+	// Pages and static files go through BuildFS's own helpers, into a
+	// throwaway in-memory filesystem, so the two can't drift apart.
+	discard := afero.NewMemMapFs()
 	for _, name := range names {
-		if err := eng.Render(io.Discard, name, map[string]any{"theme": cfg}); err != nil {
+		if err := renderTemplateFS(eng, name, cfg, discard, "/", opts); err != nil {
 			report.Issues = append(report.Issues, Issue{Template: name, Err: err})
 		}
+	}
+	if err := copyStatic(sourceDir, discard, "/", opts); err != nil {
+		report.Issues = append(report.Issues, Issue{Err: err})
 	}
 
 	return report, nil

@@ -36,8 +36,7 @@ type Options struct {
 	// after creation, before anything is rendered — the hook a caller
 	// uses to register additional filters/functions/tags/globals (e.g. a
 	// Tebex compatibility layer) without ssg needing to know what they
-	// are or where they come from. See Validate's extend parameter for
-	// the same hook during validation.
+	// are or where they come from. Validate applies it too.
 	Extend func(*sapling.Sapling)
 
 	// ExtraVars merges additional render vars into every page's context
@@ -74,8 +73,6 @@ func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) e
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	staticDir := filepath.Join(sourceDir, "static")
-
 	names, err := discoverTemplates(sourceDir)
 	if err != nil {
 		return fmt.Errorf("discover templates: %w", err)
@@ -103,7 +100,13 @@ func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) e
 		}
 	}
 
-	if err := copyFS(os.DirFS(staticDir), destFs, destRoot, opts); err != nil {
+	return copyStatic(sourceDir, destFs, destRoot, opts)
+}
+
+// copyStatic writes a build's static output: the theme's own static/
+// directory, then every opts.ExtraStatic source.
+func copyStatic(sourceDir string, destFs afero.Fs, destRoot string, opts Options) error {
+	if err := copyFS(os.DirFS(filepath.Join(sourceDir, "static")), destFs, destRoot, opts); err != nil {
 		return fmt.Errorf("copy static: %w", err)
 	}
 

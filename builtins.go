@@ -82,8 +82,9 @@ func defaultTests() map[string]TestFunc {
 
 func defaultFunctions() map[string]FunctionFunc {
 	return map[string]FunctionFunc{
-		"range": funcRange,
-		"date":  funcDate,
+		"range":     funcRange,
+		"date":      funcDate,
+		"attribute": funcAttribute,
 	}
 }
 

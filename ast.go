@@ -179,12 +179,13 @@ type unaryExpr struct {
 	Expr Expr
 }
 
-// conditionalExpr is a ternary/elvis: cond ? yes : no, or cond ?: no.
+// conditionalExpr is a ternary/elvis: cond ? yes : no, cond ? yes, or
+// cond ?: no.
 type conditionalExpr struct {
 	baseExpr
 	Cond Expr
 	Yes  Expr // may be nil for elvis (cond ?: no)
-	No   Expr
+	No   Expr // the empty string literal for cond ? yes
 }
 
 // filterExpr applies a filter: node|name(args).
