@@ -415,14 +415,26 @@ func callMethod(obj any, name string, args []any, line int) (any, error) {
 	if !m.IsValid() {
 		return nil, &TemplateError{Line: line, Msg: fmt.Sprintf("unknown method or macro %q", name)}
 	}
+	// reflect panics on arguments a method can't accept, so every
+	// mismatch has to be caught here first.
 	mt := m.Type()
+	fixed := mt.NumIn()
+	if mt.IsVariadic() {
+		fixed--
+		if len(args) < fixed {
+			return nil, &TemplateError{Line: line, Msg: fmt.Sprintf("method %q expects at least %d argument(s), got %d", name, fixed, len(args))}
+		}
+	} else if len(args) != fixed {
+		return nil, &TemplateError{Line: line, Msg: fmt.Sprintf("method %q expects %d argument(s), got %d", name, fixed, len(args))}
+	}
 	in := make([]reflect.Value, len(args))
 	for i, a := range args {
-		if i >= mt.NumIn() || mt.IsVariadic() && i >= mt.NumIn()-1 {
-			in[i] = reflect.ValueOf(a)
-			continue
+		var want reflect.Type
+		if i < fixed {
+			want = mt.In(i)
+		} else {
+			want = mt.In(fixed).Elem()
 		}
-		want := mt.In(i)
 		if a == nil {
 			in[i] = reflect.Zero(want)
 			continue
@@ -430,10 +442,10 @@ func callMethod(obj any, name string, args []any, line int) (any, error) {
 		av := reflect.ValueOf(a)
 		if av.Type().AssignableTo(want) {
 			in[i] = av
-		} else if av.Type().ConvertibleTo(want) {
+		} else if av.CanConvert(want) {
 			in[i] = av.Convert(want)
 		} else {
-			in[i] = av
+			return nil, &TemplateError{Line: line, Msg: fmt.Sprintf("method %q: argument %d: cannot use %T as %s", name, i+1, a, want)}
 		}
 	}
 	out := m.Call(in)

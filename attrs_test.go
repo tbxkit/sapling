@@ -1,6 +1,7 @@
 package sapling_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tbxkit/sapling"
@@ -134,3 +135,49 @@ func (s attrGetterStore) GetAttr(name string) (any, bool) {
 func (s attrGetterStore) Method() string { return "should not be reachable" }
 
 var _ sapling.AttrGetter = attrGetterStore{}
+
+// Sum exercises callMethod's variadic handling.
+func (w widget) Sum(base int, more ...int) int {
+	for _, n := range more {
+		base += n
+	}
+	return base
+}
+
+// TestMethodCallWrongArguments confirms a call a Go method can't accept is
+// a template error with a line number. It used to panic inside reflect,
+// taking the whole program down.
+func TestMethodCallWrongArguments(t *testing.T) {
+	vars := map[string]any{"w": widget{Name: "gizmo"}}
+	for expr, want := range map[string]string{
+		"w.Greet()":                         `method "Greet" expects 1 argument(s), got 0`,
+		"w.Greet('a', 'b')":                 `method "Greet" expects 1 argument(s), got 2`,
+		"w.Permalink('a')":                  `method "Permalink" expects 0 argument(s), got 1`,
+		"w.Sum()":                           `method "Sum" expects at least 1 argument(s), got 0`,
+		"w.Add('x', 2)":                     `method "Add": argument 1: cannot use string as int`,
+		"w.Sum(1, 2, 'x')":                  `method "Sum": argument 3: cannot use string as int`,
+		"attribute(w, 'Greet', ['a', 'b'])": `method "Greet" expects 1 argument(s), got 2`,
+	} {
+		out, err := renderExpr(t, expr, vars)
+		if err == nil {
+			t.Errorf("%s = %q, want an error", expr, out)
+			continue
+		}
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %q, want it to contain %q", expr, err, want)
+		}
+	}
+}
+
+func TestMethodCallVariadic(t *testing.T) {
+	vars := map[string]any{"w": widget{Name: "gizmo"}}
+	for expr, want := range map[string]string{
+		"w.Sum(1)":          "1",
+		"w.Sum(1, 2, 3)":    "6",
+		"w.Sum(1, 2, null)": "3", // null is the parameter type's zero value, as for any other parameter
+	} {
+		if got := mustRenderExpr(t, expr, vars); got != want {
+			t.Errorf("%s = %q, want %q", expr, got, want)
+		}
+	}
+}
