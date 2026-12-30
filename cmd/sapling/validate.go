@@ -16,7 +16,9 @@ var validateCmd = &cobra.Command{
 	Long: `Validate checks a theme project for problems that would prevent (or
 silently break) a build, without writing any output: an invalid config
 file, templates that fail to parse, missing include/extends/use targets,
-and circular template inheritance.
+circular template inheritance, and scripts or styles that can't be
+minified. Templates are checked with the same schema.json and fixtures.json
+data build uses.
 
 Unlike build, it keeps checking after the first problem, so a single run
 reports everything wrong with the theme at once. Exits 0 if the theme is
@@ -29,7 +31,9 @@ clean, 1 if problems were found, 2 if validate itself couldn't run.`,
 		if err != nil {
 			return &cliError{code: 2, err: fmt.Errorf("validate failed: %w", err)}
 		}
-		report, err := ssg.Validate(source, ssg.Options{Extend: extend, ExtraVars: vars})
+		// Minify matches build's default. It only adds checks, so a theme
+		// that passes also builds with --minify=false.
+		report, err := ssg.Validate(source, ssg.Options{Minify: true, Extend: extend, ExtraVars: vars})
 		if err != nil {
 			return &cliError{code: 2, err: fmt.Errorf("validate failed: %w", err)}
 		}

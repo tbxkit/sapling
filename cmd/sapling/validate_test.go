@@ -72,3 +72,24 @@ func TestValidateReportsFixtureOnlyProblems(t *testing.T) {
 		t.Errorf("validate accepted a theme that doesn't build:\n%s", report)
 	}
 }
+
+// TestValidateReportsMinifyProblems covers the part of a default build
+// that comes after rendering: minifying pages and static files. A script
+// the minifier can't parse fails the build, so validate must not call that
+// theme ready to build.
+func TestValidateReportsMinifyProblems(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"inline script": {"templates/index.twig": `<script>var = ;</script>`},
+		"static file":   {"templates/index.twig": `hi`, "static/js/app.js": `var = ;`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			validateErr, buildErr, report := validateAndBuild(t, writeTheme(t, files))
+			if buildErr == nil {
+				t.Fatal("expected build to fail")
+			}
+			if validateErr == nil || !strings.Contains(report, "minify") {
+				t.Errorf("validate accepted a theme that doesn't build:\n%s", report)
+			}
+		})
+	}
+}

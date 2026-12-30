@@ -1,11 +1,14 @@
 package ssg_test
 
 import (
+	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"github.com/spf13/afero"
 	"github.com/tbxkit/sapling"
 	"github.com/tbxkit/sapling/ssg"
 )
@@ -169,5 +172,31 @@ func TestBuildMissingSourceDir(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "does not exist") {
 		t.Errorf("err = %q, want it to say the directory does not exist", err)
+	}
+}
+
+// TestValidateMinifyAndExtraStatic confirms Validate honors the rest of
+// Options too: script the minifier can't parse is only a problem when the
+// build would minify it, wherever the file comes from.
+func TestValidateMinifyAndExtraStatic(t *testing.T) {
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "templates", "index.twig"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	extra := map[string]iofs.FS{"vendor": fstest.MapFS{"bad.js": &fstest.MapFile{Data: []byte("var = ;")}}}
+
+	for _, minify := range []bool{false, true} {
+		opts := ssg.Options{Minify: minify, ExtraStatic: extra}
+		buildErr := ssg.BuildFS(src, afero.NewMemMapFs(), "/", opts)
+		report, err := ssg.Validate(src, opts)
+		if err != nil {
+			t.Fatalf("Validate: %v", err)
+		}
+		if report.OK() != (buildErr == nil) || report.OK() == minify {
+			t.Errorf("Minify=%v: issues = %v, build error = %v", minify, report.Issues, buildErr)
+		}
 	}
 }
