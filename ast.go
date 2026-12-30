@@ -43,11 +43,13 @@ type forNode struct {
 	Else    []Node
 }
 
-// setNode implements {% set name = expr %}.
+// setNode implements {% set a, b = expr, expr %}, with as many Values as
+// Names, and {% set name %}...{% endset %}, with one name and no Values.
 type setNode struct {
 	baseNode
-	Name string
-	Expr Expr
+	Names  []string
+	Values []Expr
+	Body   []Node
 }
 
 // blockNode implements {% block name %}...{% endblock %}.

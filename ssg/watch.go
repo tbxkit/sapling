@@ -9,8 +9,8 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-// watcher watches a theme's templates/partials/static trees (plus its
-// config file) and debounces bursts of filesystem events into a single
+// watcher watches a theme's templates/partials/static trees (plus the
+// files in its root, such as its config file) and debounces bursts of filesystem events into a single
 // onChange call, for use by `sapling serve`.
 type watcher struct {
 	fsw  *fsnotify.Watcher
@@ -20,7 +20,8 @@ type watcher struct {
 const watchDebounce = 150 * time.Millisecond
 
 // Watch starts watching sourceDir's templates/, partials/, and static/
-// subtrees (recursively) plus sourceDir itself (for the config file).
+// subtrees (recursively) plus sourceDir itself (for the config file and any
+// other data file kept there).
 // onChange is called, from a background goroutine, at most once per
 // debounce window of filesystem activity.
 func watch(sourceDir string, onChange func()) (*watcher, error) {

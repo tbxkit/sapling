@@ -22,11 +22,16 @@ var buildCmd = &cobra.Command{
 	Long: `Compile a theme's templates into a directory of static HTML, CSS, and JS
 ready to host anywhere.
 
+A theme without a templates/ directory (a flat export) must be built to a
+destination outside the theme: every folder in it is searched for pages, so
+output there would be read back by the next build.
+
 Run "sapling validate" first if you want to catch template problems
 before spending time on a full build.`,
 	Example: `  sapling build
   sapling build --source my-theme --destination public
-  sapling build --source my-theme --minify=false`,
+  sapling build --source my-theme --minify=false
+  sapling build --destination ../public`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		start := time.Now()

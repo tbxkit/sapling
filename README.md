@@ -42,9 +42,9 @@ sapling build --source my-theme --destination public
 | Command | What it does |
 | --- | --- |
 | `init` | Creates `sapling.yaml`, `templates/index.twig` and a sample `fixtures.json`. Refuses to touch an existing theme. |
-| `serve` | Serves the theme on <http://localhost:8080> (`--port` to change it) and reloads the browser when a file changes. Writes nothing to disk. |
+| `serve` | Serves the theme on <http://localhost:8080> (`--port` to change it) and reloads the browser when a file changes. Writes nothing to disk. Only your own computer can open it, unless you pass `--host 0.0.0.0`. |
 | `validate` | Runs the same steps as `build` without writing output, and lists the problems it finds. Exits 0 if the theme is clean, 1 if it has problems, 2 if it could not be checked. |
-| `build` | Writes static HTML and assets to `--destination` (default `public`). Minifies unless you pass `--minify=false`. |
+| `build` | Writes static HTML and assets to `--destination` (default `public`). Minifies unless you pass `--minify=false`. Refuses a destination where output would mix with the theme's own files. |
 
 `--source` defaults to the current directory. There is a complete theme in
 [example](example):
@@ -59,7 +59,9 @@ Sapling accepts two layouts:
 
 - `templates/` for pages, `partials/` for includes and `static/` for assets.
 - A flat theme export, with `layout.html`, `index.html`, `module.*.html` and so
-  on side by side. `layout.*` and `module.*` are not built as pages.
+  on side by side. `layout.*` and `module.*` are not built as pages. Such a
+  theme has to be built outside its own folder, for example with
+  `--destination ../public`.
 
 `templates/basket.twig` becomes `basket/index.html`. These files in the theme
 root are optional:
@@ -75,19 +77,15 @@ root are optional:
 ## Known limits
 
 - Tags: `if`, `for`, `block`, `extends`, `use`, `import`, `from`, `macro`, `set`
-  and `include`. Not `embed`, `verbatim`, `{% set x %}...{% endset %}` or others.
-- Of the filters and functions Tebex documents, `number_format`, `nl2br`,
-  `path()` and `query()` are missing. Using one is reported as an error.
+  and `include`. Not `embed`, `verbatim` or others.
+- `path()` and `query()` give an error. They depend on a visitor's request, and
+  Tebex does not document them in enough detail to imitate.
 - `money` formats to two decimals, without currency symbol or conversion. `__()`
   returns its text untranslated, and `_p()` only fills in `:count`.
-- `money` and `__()` print nothing for a missing value. Tebex does not document
-  what it does in that case, so this is Sapling's own choice.
+- `money`, `asset()`, `__()` and `_p()` print nothing for a missing value. Tebex
+  does not document what it does in that case, so this is Sapling's own choice.
 - Every page is rendered once, with the same data. There are no per-category or
   per-package pages, logins or working baskets.
-- `serve` reads `fixtures.json` and `schema.json` at startup. Restart it after
-  changing them.
-- Building a flat theme into its own directory makes the next build treat the
-  output as pages. Use a `--destination` outside the theme.
 
 ## Use as a library
 

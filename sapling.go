@@ -56,6 +56,7 @@ func New(loader Loader, opts ...Option) *Sapling {
 	for _, opt := range opts {
 		opt(eng)
 	}
+	eng.filters["nl2br"] = filterNl2br(eng.autoescape)
 	return eng
 }
 

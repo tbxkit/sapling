@@ -47,6 +47,8 @@
 //   - config(key): looks up a caller-supplied config map (see ConfigFunc).
 //   - __(key), _p(str, count): translation lookup / :count substitution
 //     (see TranslateFunc, PluralFunc).
+//   - path(), query(): documented by Tebex, but not in enough detail to
+//     implement, so they fail with an error saying so.
 //
 // Register wires all of these into an engine in one call. Separately,
 // LoadSchema reads a real theme's schema.json (author/support metadata

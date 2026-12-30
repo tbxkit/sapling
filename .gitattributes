@@ -1,0 +1,2 @@
+# Same bytes on every platform, so gofmt -l means the same everywhere.
+* text=auto eol=lf

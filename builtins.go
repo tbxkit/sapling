@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"math"
+	"math/big"
 	"reflect"
 	"sort"
 	"strconv"
@@ -54,6 +55,8 @@ func defaultFilters() map[string]FilterFunc {
 		"reverse": filterReverse,
 		"abs":     filterAbs,
 		"round":   filterRound,
+
+		"number_format": filterNumberFormat,
 	}
 }
 
@@ -587,11 +590,100 @@ func filterRound(v any, a []any) (any, error) {
 	return math.Round(f*mult) / mult, nil
 }
 
+// filterNumberFormat implements Twig's number_format(decimals,
+// decimal_point, thousand_sep), a wrapper around PHP's number_format with
+// 0, "." and "," as defaults; a null argument means its default too. Like
+// Twig, it reads null as 0. Text that isn't a number is an error, as in the
+// other numeric filters, where PHP would silently print 0.
+func filterNumberFormat(v any, a []any) (any, error) {
+	f, _, _, ok := asNumber(v)
+	if v != nil && !ok || math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil, fmt.Errorf("number_format filter: %#v is not a number", v)
+	}
+	decimals, point, sep := 0, ".", ","
+	if len(a) > 0 && a[0] != nil {
+		if decimals, ok = toInt(a[0]); !ok {
+			return nil, fmt.Errorf("number_format filter: expected a number of decimals, got %T", a[0])
+		}
+	}
+	if len(a) > 1 && a[1] != nil {
+		point = toDisplayString(a[1])
+	}
+	if len(a) > 2 && a[2] != nil {
+		sep = toDisplayString(a[2])
+	}
+
+	digits, negative := roundDecimal(f, decimals)
+	whole, frac := digits, ""
+	if decimals > 0 {
+		whole, frac = digits[:len(digits)-decimals], point+digits[len(digits)-decimals:]
+	}
+	var sb strings.Builder
+	if negative {
+		sb.WriteByte('-')
+	}
+	for i, d := range whole {
+		if i > 0 && (len(whole)-i)%3 == 0 {
+			sb.WriteString(sep)
+		}
+		sb.WriteRune(d)
+	}
+	return sb.String() + frac, nil
+}
+
+// roundDecimal rounds a finite f to places decimals and returns the result's
+// digits without a decimal point, with at least one digit before it. Halves
+// round away from zero, judged on f's shortest decimal form as PHP does:
+// 1.005 becomes 1.01, although its binary value is just below that half.
+// Negative places round to tens, hundreds, and so on. negative is false
+// for a result of zero.
+func roundDecimal(f float64, places int) (digits string, negative bool) {
+	r, _ := new(big.Rat).SetString(strconv.FormatFloat(math.Abs(f), 'f', -1, 64))
+	shift := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(max(places, -places))), nil)
+	if places >= 0 {
+		r.Mul(r, new(big.Rat).SetInt(shift))
+	} else {
+		r.Quo(r, new(big.Rat).SetInt(shift))
+	}
+	r.Add(r, big.NewRat(1, 2))
+	n := new(big.Int).Quo(r.Num(), r.Denom())
+	if places < 0 {
+		n.Mul(n, shift)
+	}
+	digits = n.String()
+	if pad := places + 1 - len(digits); pad > 0 {
+		digits = strings.Repeat("0", pad) + digits
+	}
+	return digits, f < 0 && n.Sign() != 0
+}
+
+// nl2brReplacer inserts a break before each newline, in every form PHP's
+// nl2br recognizes; the two-character forms come first so they get one.
+var nl2brReplacer = strings.NewReplacer(
+	"\r\n", "<br />\r\n",
+	"\n\r", "<br />\n\r",
+	"\n", "<br />\n",
+	"\r", "<br />\r",
+)
+
+// filterNl2br implements Twig's nl2br. The breaks have to reach the page as
+// markup, so the result is safe, which is only true because the input is
+// escaped first (unless it's already safe, or the engine doesn't autoescape).
+func filterNl2br(autoescape bool) FilterFunc {
+	return func(v any, a []any) (any, error) {
+		s := toDisplayString(v)
+		if _, safe := v.(safeHTML); !safe && autoescape {
+			s = html.EscapeString(s)
+		}
+		return safeHTML(nl2brReplacer.Replace(s)), nil
+	}
+}
+
 func isEmptyValue(v any) bool {
 	if v == nil {
 		return true
 	}
-	switch t := v.(type) {
+	switch t := unwrapSafe(v).(type) {
 	case string:
 		return t == ""
 	case bool:
