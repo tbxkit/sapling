@@ -4,6 +4,7 @@ import (
 	"errors"
 	"html"
 	"io"
+	"strings"
 )
 
 // renderNamed resolves name's inheritance chain and renders it to out.
@@ -73,6 +74,16 @@ func (st *execState) execNode(n Node) error {
 		return st.execFor(t)
 
 	case *setNode:
+		if t.Expr == nil {
+			// The body's own {{ }} output is escaped as it is captured, so
+			// the result is safe to print, as Twig treats it.
+			var buf strings.Builder
+			if err := st.withOut(&buf).execNodes(t.Body); err != nil {
+				return err
+			}
+			st.scope.set(t.Name, safeHTML(buf.String()))
+			return nil
+		}
 		v, err := st.eval(t.Expr)
 		if err != nil {
 			return err

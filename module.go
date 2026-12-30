@@ -82,7 +82,7 @@ func (eng *Sapling) buildRenderPlan(name string, renderScope *scope) (*renderPla
 	// (each level only executes its own top-level set/import/from).
 	for _, level := range plan.chain {
 		sc := newScope(renderScope)
-		st := &execState{eng: eng, out: discardWriter{}, scope: sc, plan: plan}
+		st := &execState{eng: eng, out: discardWriter{}, scope: sc, plan: plan, autoescape: eng.autoescape}
 		for _, n := range level.tmpl.Body {
 			switch n.(type) {
 			case *setNode, *importNode, *fromNode:

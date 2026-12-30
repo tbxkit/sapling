@@ -70,6 +70,8 @@ func collectDefs(nodes []Node, blocks map[string]*blockNode, macros map[string]*
 		case *forNode:
 			collectDefs(t.Body, blocks, macros)
 			collectDefs(t.Else, blocks, macros)
+		case *setNode:
+			collectDefs(t.Body, blocks, macros)
 		}
 	}
 }
@@ -502,6 +504,17 @@ func (p *parser) parseSet(line int) (Node, error) {
 	name, err := p.expectName()
 	if err != nil {
 		return nil, err
+	}
+	if p.cur().kind == tokBlockEnd {
+		p.advance()
+		body, _, err := p.parseNodes("endset")
+		if err != nil {
+			return nil, err
+		}
+		if err := p.expectBlockEnd(); err != nil {
+			return nil, err
+		}
+		return &setNode{baseNode: baseNode{line}, Name: name, Body: body}, nil
 	}
 	if err := func() error {
 		if !p.isOp("=") {
