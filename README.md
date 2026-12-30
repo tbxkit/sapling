@@ -77,8 +77,7 @@ root are optional:
 ## Known limits
 
 - Tags: `if`, `for`, `block`, `extends`, `use`, `import`, `from`, `macro`, `set`
-  and `include`. Not `embed`, `verbatim` or others. `set` assigns one variable
-  at a time.
+  and `include`. Not `embed`, `verbatim` or others.
 - `path()` and `query()` give an error. They depend on a visitor's request, and
   Tebex does not document them in enough detail to imitate.
 - `money` formats to two decimals, without currency symbol or conversion. `__()`

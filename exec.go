@@ -74,21 +74,28 @@ func (st *execState) execNode(n Node) error {
 		return st.execFor(t)
 
 	case *setNode:
-		if t.Expr == nil {
+		if len(t.Values) == 0 {
 			// The body's own {{ }} output is escaped as it is captured, so
 			// the result is safe to print, as Twig treats it.
 			var buf strings.Builder
 			if err := st.withOut(&buf).execNodes(t.Body); err != nil {
 				return err
 			}
-			st.scope.set(t.Name, safeHTML(buf.String()))
+			st.scope.set(t.Names[0], safeHTML(buf.String()))
 			return nil
 		}
-		v, err := st.eval(t.Expr)
-		if err != nil {
-			return err
+		// Evaluated before any is assigned, so {% set a, b = b, a %} swaps.
+		values := make([]any, len(t.Values))
+		for i, e := range t.Values {
+			v, err := st.eval(e)
+			if err != nil {
+				return err
+			}
+			values[i] = v
 		}
-		st.scope.set(t.Name, v)
+		for i, name := range t.Names {
+			st.scope.set(name, values[i])
+		}
 		return nil
 
 	case *blockNode:

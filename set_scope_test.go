@@ -1,6 +1,7 @@
 package sapling_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tbxkit/sapling"
@@ -129,4 +130,37 @@ func TestSetInLoop(t *testing.T) {
 		{"its own variables are restored", sapling.MapLoader{"t": "{% set i = 'o' %}{% set loop = 'l' %}{% for i in 1..2 %}{% set i = 9 %}{% endfor %}{{ i }}{{ loop }}"}, "ol"},
 		{"in a block stays in the block", sapling.MapLoader{"t": "{% set s = 0 %}{% block a %}{% for i in 1..2 %}{% set s = s + i %}{% endfor %}{{ s }}{% endblock %}{{ s }}"}, "30"},
 	})
+}
+
+// TestSetMultiple covers {% set a, b = 1, 2 %}. Every value is evaluated
+// before any variable changes.
+func TestSetMultiple(t *testing.T) {
+	runScopeCases(t, []scopeCase{
+		{"two", sapling.MapLoader{"t": "{% set a, b = 1, 'x' %}{{ a }}{{ b }}"}, "1x"},
+		{"three with expressions", sapling.MapLoader{"t": "{% set a, b, c = [1, 2]|join(','), n ? 'y', {k: 3}.k %}{{ a }}{{ b }}{{ c }}"}, "1,2y3"},
+		{"swap", sapling.MapLoader{"t": "{% set a, b = 1, 2 %}{% set a, b = b, a %}{{ a }}{{ b }}"}, "21"},
+		{"in a loop", sapling.MapLoader{"t": "{% set a, b = 0, 1 %}{% for i in 1..5 %}{% set a, b = b, a + b %}{% endfor %}{{ a }},{{ b }}"}, "5,8"},
+		{"over three levels", sapling.MapLoader{
+			"t":    "{% extends 'mid' %}{% set a, b = 1, 2 %}",
+			"mid":  "{% extends 'root' %}{% set a, b = b, a + b %}",
+			"root": "{% set a, b = a * 10, b * 10 %}{{ a }},{{ b }}",
+		}, "20,30"},
+	})
+}
+
+func TestSetMultipleErrors(t *testing.T) {
+	for tpl, want := range map[string]string{
+		"{% set a, b = 1 %}":          "set has 2 variable(s) but 1 value(s)",
+		"{% set a, b = 1, 2, 3 %}":    "set has 2 variable(s) but 3 value(s)",
+		"{% set a = 1, 2 %}":          "set has 1 variable(s) but 2 value(s)",
+		"{% set a, b %}x{% endset %}": "a set block can only assign one variable",
+		"{% set a, = 1, 2 %}":         "expected identifier",
+		"{% set a, b = 1, %}":         "unexpected token",
+	} {
+		eng := sapling.New(sapling.MapLoader{"t": "\n" + tpl})
+		_, err := eng.RenderString("t", nil)
+		if err == nil || !strings.Contains(err.Error(), "t:2: ") || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want line 2 and %q", tpl, err, want)
+		}
+	}
 }

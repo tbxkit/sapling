@@ -501,38 +501,57 @@ func (p *parser) parseMacro(line int) (Node, error) {
 }
 
 func (p *parser) parseSet(line int) (Node, error) {
-	name, err := p.expectName()
-	if err != nil {
-		return nil, err
+	n := &setNode{baseNode: baseNode{line}}
+	for {
+		name, err := p.expectName()
+		if err != nil {
+			return nil, err
+		}
+		n.Names = append(n.Names, name)
+		if !p.isPunct(",") {
+			break
+		}
+		p.advance()
 	}
+
 	if p.cur().kind == tokBlockEnd {
+		if len(n.Names) > 1 {
+			return nil, p.errorf(line, "a set block can only assign one variable, got %d", len(n.Names))
+		}
 		p.advance()
 		body, _, err := p.parseNodes("endset")
 		if err != nil {
 			return nil, err
 		}
+		n.Body = body
 		if err := p.expectBlockEnd(); err != nil {
 			return nil, err
 		}
-		return &setNode{baseNode: baseNode{line}, Name: name, Body: body}, nil
+		return n, nil
 	}
-	if err := func() error {
-		if !p.isOp("=") {
-			return p.errorf(p.cur().line, "expected '=', got %q", p.cur().val)
+
+	if !p.isOp("=") {
+		return nil, p.errorf(p.cur().line, "expected '=', got %q", p.cur().val)
+	}
+	p.advance()
+	for {
+		val, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		n.Values = append(n.Values, val)
+		if !p.isPunct(",") {
+			break
 		}
 		p.advance()
-		return nil
-	}(); err != nil {
-		return nil, err
 	}
-	val, err := p.parseExpression()
-	if err != nil {
-		return nil, err
+	if len(n.Names) != len(n.Values) {
+		return nil, p.errorf(line, "set has %d variable(s) but %d value(s)", len(n.Names), len(n.Values))
 	}
 	if err := p.expectBlockEnd(); err != nil {
 		return nil, err
 	}
-	return &setNode{baseNode: baseNode{line}, Name: name, Expr: val}, nil
+	return n, nil
 }
 
 func (p *parser) parseInclude(line int) (Node, error) {
