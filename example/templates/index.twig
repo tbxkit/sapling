@@ -18,22 +18,6 @@
     <code>fixtures.json</code> — edit or remove it to preview different data. Without
     a fixtures.json, they degrade to empty/default values.</p>
   </section>
-  <section class="hero">
-    <h2>Example package</h2>
-    <p class="note">This markup demonstrates the DOM conventions <code>/tebex/basket.js</code>
-    wires up (see <code>tebextheme.Assets()</code>): a <code>.product-actions</code>
-    container keyed by <code>data-package</code>, an add/subscribe pair, and a
-    quantity stepper. It's inert until <code>window.__saplingTebex.token</code> is set
-    to a real Headless API token.</p>
-    <div class="product-actions" data-package="6276316" data-package-type="single">
-      <a class="add btn-primary" href="#">Add to Basket</a>
-      <div class="quantity-field" hidden>
-        <button type="button" class="decrease">-</button>
-        <input type="number" class="quantity" name="quantity[6276316]" value="1" min="0" max="50">
-        <button type="button" class="increase">+</button>
-      </div>
-    </div>
-  </section>
 </main>
 {% include "partials/footer.twig" %}
 </body>
