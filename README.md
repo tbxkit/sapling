@@ -1,0 +1,108 @@
+# Sapling
+
+A Twig-flavoured template engine for Go, and a command-line tool that
+compiles Tebex Twig storefront themes into static HTML so you can preview and
+check them on your own machine.
+
+Sapling is not affiliated with, endorsed by, or supported by Tebex.
+
+**Before you start:** the Twig templates this tool works with belong to Tebex's
+legacy webstores. Tebex says these are
+[unavailable to recently created stores](https://docs.tebex.io/creators/tebex-control-panel/storefronts),
+so check that your store can still use one.
+
+## What it is not
+
+- Not a copy of Tebex's renderer. A theme that builds here can still behave
+  differently on Tebex.
+- Not a Tebex API client. It never contacts Tebex; store data comes from a
+  file you write (see `fixtures.json` below).
+- Not a complete Twig implementation (see [Known limits](#known-limits)).
+
+## Install from source
+
+You need the Go version in [go.mod](go.mod) or newer. From a checkout of this
+repository:
+
+```sh
+go install ./cmd/sapling
+```
+
+This puts `sapling` in `$GOBIN`, or `$(go env GOPATH)/bin` if that is not set.
+
+## Usage
+
+```sh
+sapling init --source my-theme
+sapling serve --source my-theme
+sapling validate --source my-theme
+sapling build --source my-theme --destination public
+```
+
+| Command | What it does |
+| --- | --- |
+| `init` | Creates `sapling.yaml`, `templates/index.twig` and a sample `fixtures.json`. Refuses to touch an existing theme. |
+| `serve` | Serves the theme on <http://localhost:8080> (`--port` to change it) and reloads the browser when a file changes. Writes nothing to disk. |
+| `validate` | Runs the same steps as `build` without writing output, and lists the problems it finds. Exits 0 if the theme is clean, 1 if it has problems, 2 if it could not be checked. |
+| `build` | Writes static HTML and assets to `--destination` (default `public`). Minifies unless you pass `--minify=false`. |
+
+`--source` defaults to the current directory. There is a complete theme in
+[example](example):
+
+```sh
+sapling serve --source example
+```
+
+## Theme layout
+
+Sapling accepts two layouts:
+
+- `templates/` for pages, `partials/` for includes and `static/` for assets.
+- A flat theme export, with `layout.html`, `index.html`, `module.*.html` and so
+  on side by side. `layout.*` and `module.*` are not built as pages.
+
+`templates/basket.twig` becomes `basket/index.html`. These files in the theme
+root are optional:
+
+- **`sapling.yaml`** (or `.yml`, `.toml`, `.json`): `name` and `params`,
+  available as `theme.name` and `theme.params`.
+- **`fixtures.json`**: preview data that you write yourself. The keys `store`,
+  `basket`, `package`, `category`, `categories`, `index`, `page`, `customer` and
+  `modules` become template variables. Anything left out is empty.
+- **`schema.json`**: a Tebex theme's config options. `config('some-id')`
+  returns the `default` declared for that option.
+
+## Known limits
+
+- Tags: `if`, `for`, `block`, `extends`, `use`, `import`, `from`, `macro`, `set`
+  and `include`. Not `embed`, `verbatim`, `{% set x %}...{% endset %}` or others.
+- Of the filters and functions Tebex documents, `number_format`, `nl2br`,
+  `path()` and `query()` are missing. Using one is reported as an error.
+- `money` formats to two decimals, without currency symbol or conversion. `__()`
+  returns its text untranslated, and `_p()` only fills in `:count`.
+- `money` and `__()` print nothing for a missing value. Tebex does not document
+  what it does in that case, so this is Sapling's own choice.
+- Every page is rendered once, with the same data. There are no per-category or
+  per-package pages, logins or working baskets.
+- `serve` reads `fixtures.json` and `schema.json` at startup. Restart it after
+  changing them.
+- Building a flat theme into its own directory makes the next build treat the
+  output as pages. Use a `--destination` outside the theme.
+
+## Use as a library
+
+```go
+eng := sapling.New(sapling.NewFilesystemLoader("templates"))
+err := eng.Render(os.Stdout, "index.twig", map[string]any{"name": "Ada"})
+```
+
+The engine itself knows nothing about Tebex. The `tebextheme` package adds the
+Tebex filters and functions, and `ssg` does the building. Run `go doc .` for the
+extension points.
+
+## Development
+
+```sh
+go vet ./...
+go test ./...
+```
