@@ -60,7 +60,9 @@ func Build(sourceDir, destDir string) error {
 // BuildFS is Build with the output filesystem and options made explicit.
 // destFs/destRoot is where rendered pages and copied static files are
 // written; sourceDir is always read from the real OS filesystem, since
-// it's the user's actual theme project on disk.
+// it's the user's actual theme project on disk. A destination that would
+// put output among the theme's own sources is refused before anything is
+// written; see checkDestination.
 func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) error {
 	destRoot = filepath.ToSlash(destRoot)
 
@@ -78,6 +80,9 @@ func BuildFS(sourceDir string, destFs afero.Fs, destRoot string, opts Options) e
 		return fmt.Errorf("discover templates: %w", err)
 	}
 	if err := checkDuplicateOutputs(destRoot, names); err != nil {
+		return err
+	}
+	if err := checkDestination(sourceDir, destFs, destRoot, names, opts); err != nil {
 		return err
 	}
 

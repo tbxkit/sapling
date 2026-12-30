@@ -53,7 +53,8 @@ func (r *Report) OK() bool { return len(r.Issues) == 0 }
 // any other render-time error, and (with opts.Minify) pages or static
 // files that can't be minified. It exercises the exact same discovery,
 // render, and static-copy pipeline as BuildFS, so anything Validate
-// accepts is safe to Build — but unlike BuildFS, it doesn't stop at the
+// accepts is safe to Build (into a destination BuildFS allows; Validate
+// isn't told where that is) — but unlike BuildFS, it doesn't stop at the
 // first problem: it keeps checking every discovered template so a single
 // run surfaces everything wrong with the theme's pages. Only the first
 // static file problem is reported. Nothing is written to disk.
