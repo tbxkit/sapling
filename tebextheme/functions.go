@@ -1,9 +1,12 @@
 package tebextheme
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -96,7 +99,8 @@ func ConfigFunc(params map[string]any) sapling.FunctionFunc {
 // no entry falls back to itself, so an untranslated template still
 // renders sensibly instead of erroring. A nil key renders as an empty
 // string for the same reason as in MoneyFilter; any other non-string is an
-// error.
+// error. An optional second argument fills in placeholders, as real themes
+// do: {{ __("Hi :name", {"name": basket.username}) }}.
 func TranslateFunc(dict map[string]string) sapling.FunctionFunc {
 	return func(args []any) (any, error) {
 		if len(args) == 0 {
@@ -110,10 +114,33 @@ func TranslateFunc(dict map[string]string) sapling.FunctionFunc {
 			return nil, fmt.Errorf("__(): expected a string, got %T", args[0])
 		}
 		if v, ok := dict[key]; ok {
-			return v, nil
+			key = v
 		}
-		return key, nil
+		var params map[string]any
+		if len(args) > 1 {
+			params, _ = args[1].(map[string]any)
+		}
+		return fillPlaceholders(key, params), nil
 	}
+}
+
+// fillPlaceholders replaces each ":name" in s with its value in params, and
+// nil with nothing. Longer names go first, so ":count" doesn't match inside
+// ":countdown". Replaced text isn't searched again.
+func fillPlaceholders(s string, params map[string]any) string {
+	names := slices.Collect(maps.Keys(params))
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
+	})
+	var pairs []string
+	for _, name := range names {
+		value := ""
+		if params[name] != nil {
+			value = fmt.Sprint(params[name])
+		}
+		pairs = append(pairs, ":"+name, value)
+	}
+	return strings.NewReplacer(pairs...).Replace(s)
 }
 
 // PluralFunc returns the _p() function Tebex's own docs document:
@@ -122,7 +149,8 @@ func TranslateFunc(dict map[string]string) sapling.FunctionFunc {
 // plural word forms (e.g. "item" vs "items", or languages with more than
 // two forms) are Tebex's own translation data, which this package
 // doesn't have — PluralFunc only does the one part it can do generically:
-// substituting ":count" in the given string with the count. A caller
+// substituting ":count" in the given string with the count, and the
+// placeholders of an optional third argument as in TranslateFunc. A caller
 // that needs real plural word forms should register its own function
 // instead of this one. A nil string renders as an empty string, and a nil
 // count as nothing in place of ":count", for the same reason as in
@@ -139,11 +167,12 @@ func PluralFunc() sapling.FunctionFunc {
 		if !ok {
 			return nil, fmt.Errorf("_p(): expected a string as the first argument, got %T", args[0])
 		}
-		count := ""
-		if args[1] != nil {
-			count = fmt.Sprint(args[1])
+		params := map[string]any{"count": args[1]}
+		if len(args) > 2 {
+			extra, _ := args[2].(map[string]any)
+			maps.Copy(params, extra)
 		}
-		return strings.ReplaceAll(s, ":count", count), nil
+		return fillPlaceholders(s, params), nil
 	}
 }
 

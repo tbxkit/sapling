@@ -712,7 +712,22 @@ func rangeOp(a, b any, line int) (any, error) {
 	return out, nil
 }
 
+// compareOp orders two values. As in PHP, whose rules Twig follows, null
+// counts as "" next to a string, and null or a bool next to anything else
+// compares both sides as bools. That makes `missing > 0` false, not an error.
 func compareOp(op string, a, b any, line int) (any, error) {
+	_, aIsText := a.(string)
+	_, bIsText := b.(string)
+	_, aIsBool := a.(bool)
+	_, bIsBool := b.(bool)
+	switch {
+	case a == nil && bIsText:
+		a = ""
+	case b == nil && aIsText:
+		b = ""
+	case a == nil || b == nil || aIsBool || bIsBool:
+		a, b = boolToInt(isTruthy(a)), boolToInt(isTruthy(b))
+	}
 	af, _, _, aok := asNumber(a)
 	bf, _, _, bok := asNumber(b)
 	if aok && bok {
@@ -742,6 +757,13 @@ func compareOp(op string, a, b any, line int) (any, error) {
 		}
 	}
 	return nil, &TemplateError{Line: line, Msg: fmt.Sprintf("cannot compare values of type %T and %T", a, b)}
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func deepEqual(a, b any) bool {
