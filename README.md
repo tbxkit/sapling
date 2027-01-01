@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./.github/brand/banner.svg" alt="tbxkit sapling: the twig-inspired engine" width="100%">
+</p>
+
 # Sapling
 
 A Twig-flavoured template engine for Go, and a command-line tool that
