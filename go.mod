@@ -1,16 +1,16 @@
 module github.com/tbxkit/sapling
 
-go 1.26.4
+go 1.26.10
 
 require (
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/gin-contrib/gzip v1.2.6
-	github.com/gin-gonic/gin v1.12.0
+	github.com/gin-contrib/gzip v1.2.12
+	github.com/gin-gonic/gin v1.13.0
 	github.com/pelletier/go-toml/v2 v2.4.3
-	github.com/spf13/afero v1.15.0
+	github.com/spf13/afero v1.16.1
 	github.com/spf13/cobra v1.10.2
-	github.com/tdewolff/minify/v2 v2.24.14
-	go.yaml.in/yaml/v3 v3.0.5
+	github.com/tdewolff/minify/v2 v2.25.0
+	go.yaml.in/yaml/v3 v3.0.6
 )
 
 require (
@@ -35,14 +35,14 @@ require (
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.61.0 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
-	github.com/tdewolff/parse/v2 v2.8.14 // indirect
+	github.com/tdewolff/parse/v2 v2.25.0 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/ugorji/go/codec v1.3.1 // indirect
 	go.mongodb.org/mongo-driver/v2 v2.8.0 // indirect
 	golang.org/x/arch v0.29.0 // indirect
-	golang.org/x/crypto v0.54.0 // indirect
-	golang.org/x/net v0.57.0 // indirect
-	golang.org/x/sys v0.47.0 // indirect
-	golang.org/x/text v0.40.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )
