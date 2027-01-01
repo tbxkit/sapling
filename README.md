@@ -100,9 +100,12 @@ extension points.
 
 ## Development
 
+Tasks run through [Mage](https://magefile.org):
+
 ```sh
-go vet ./...
-go test ./...
+go install github.com/magefile/mage@v1.17.2
+mage check   # everything CI runs
+mage -l      # all targets
 ```
 
 ## License

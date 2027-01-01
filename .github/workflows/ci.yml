@@ -34,26 +34,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Check formatting
-        run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "Run gofmt -w on:"
-            echo "$unformatted"
-            exit 1
-          fi
+      - name: Install Mage
+        run: go install github.com/magefile/mage@v1.17.2
 
-      - name: Vet
-        run: go vet ./...
-
-      - name: Test
-        run: go test -count=1 ./...
-
-      - name: Build the CLI
-        run: go build -o "$RUNNER_TEMP/bin/" ./cmd/sapling
-
-      - name: Validate the example theme
-        run: '"$RUNNER_TEMP/bin/sapling" validate --source example'
-
-      - name: Build the example theme
-        run: '"$RUNNER_TEMP/bin/sapling" build --source example --destination "$RUNNER_TEMP/public"'
+      - name: Check
+        run: mage check

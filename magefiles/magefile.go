@@ -39,9 +39,14 @@ func Build() error {
 	return sh.RunV("go", "build", "-ldflags", ldflags(), "./...")
 }
 
-// Test runs the full test suite.
+// Setup downloads the Go modules.
+func Setup() error {
+	return sh.RunV("go", "mod", "download")
+}
+
+// Test runs the full test suite, without using cached results.
 func Test() error {
-	return sh.RunV("go", "test", "./...")
+	return sh.RunV("go", "test", "-count=1", "./...")
 }
 
 // Vet runs go vet across the module.
@@ -72,9 +77,10 @@ func Lint() {
 	mg.Deps(Vet, Fmt)
 }
 
-// Check is the full pre-commit gate: Lint plus Test.
+// Check runs everything CI runs: Lint and Test, then Build, Validate and
+// Example.
 func Check() {
-	mg.Deps(Lint, Test)
+	mg.SerialDeps(Lint, Test, Build, Validate, Example)
 }
 
 // Install builds and installs the sapling CLI, with its version embedded,
