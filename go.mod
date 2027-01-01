@@ -9,7 +9,7 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/spf13/afero v1.16.1
 	github.com/spf13/cobra v1.10.2
-	github.com/tdewolff/minify/v2 v2.25.0
+	github.com/tdewolff/minify/v2 v2.25.1
 	go.yaml.in/yaml/v3 v3.0.6
 )
 
