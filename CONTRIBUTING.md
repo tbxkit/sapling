@@ -2,23 +2,24 @@
 
 ## Setup
 
-You need the Go version in [go.mod](go.mod) or newer.
+You need the Go version in [go.mod](go.mod) or newer. Everything else runs
+through [Mage](https://magefile.org); `mage -l` lists all targets.
 
 ```sh
-go test ./...
-go run ./cmd/sapling serve --source example
+go install github.com/magefile/mage@v1.17.2
+mage setup
+mage serve   # preview the example theme
 ```
 
 ## Before opening a pull request
 
 ```sh
-gofmt -l .        # should print nothing
-go vet ./...
-go test ./...
-go run ./cmd/sapling validate --source example
+mage check
 ```
 
-CI runs the same on Linux and Windows, and also builds the example theme.
+That checks formatting, vets, tests, and validates and builds the example theme.
+CI runs the same command on Linux and Windows. `mage fmtfix` fixes formatting.
+Need another check? Add it to `magefiles/magefile.go`, not to the workflow.
 
 - Add a test for every behaviour you change. Tests sit next to the code.
 - Never commit a theme or store data that isn't yours to share. Write a small
