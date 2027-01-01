@@ -23,6 +23,26 @@ so check that your store can still use one.
   file you write (see `fixtures.json` below).
 - Not a complete Twig implementation (see [Known limits](#known-limits)).
 
+## Download
+
+Sapling is beta. Download the archive for your system from the
+[releases page](https://github.com/tbxkit/sapling/releases) (Linux, macOS and
+Windows; amd64 and arm64), and check it against `checksums.txt`.
+
+Linux and macOS (example for Linux amd64; replace the version and system):
+
+```sh
+tar -xzf sapling_v0.1.0_linux_amd64.tar.gz
+sudo install sapling /usr/local/bin/
+sapling --version
+```
+
+On macOS you may need to allow the binary once
+(`xattr -d com.apple.quarantine sapling`).
+
+Windows: unzip `sapling_v0.1.0_windows_amd64.zip` and put `sapling.exe` in a
+folder on your `PATH`.
+
 ## Install from source
 
 You need the Go version in [go.mod](go.mod) or newer. From a checkout of this

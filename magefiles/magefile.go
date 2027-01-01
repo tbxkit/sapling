@@ -3,8 +3,15 @@
 package main
 
 import (
+	"archive/tar"
+	"archive/zip"
+	"compress/gzip"
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/magefile/mage/mg"
 	"github.com/magefile/mage/sh"
@@ -20,6 +27,9 @@ var Default = Build
 // when git metadata isn't available at all (e.g. building from a source
 // tarball outside a git checkout).
 func version() string {
+	if v := os.Getenv("SAPLING_VERSION"); v != "" {
+		return v
+	}
 	out, err := sh.Output("git", "describe", "--tags", "--always", "--dirty")
 	if err != nil || out == "" {
 		return "dev"
@@ -120,4 +130,147 @@ func Clean() error {
 		}
 	}
 	return nil
+}
+
+// releaseTargets are the platforms `mage release` builds for.
+var releaseTargets = []struct{ goos, goarch string }{
+	{"linux", "amd64"}, {"linux", "arm64"},
+	{"darwin", "amd64"}, {"darwin", "arm64"},
+	{"windows", "amd64"}, {"windows", "arm64"},
+}
+
+// Release cross-compiles the CLI for Linux, macOS and Windows (amd64 and
+// arm64) into dist/, as .tar.gz (.zip on Windows) archives plus a
+// checksums.txt. The version comes from SAPLING_VERSION if set (CI sets it
+// to the tag), else from git. Nothing is published.
+func Release() error {
+	v := version()
+	if strings.HasSuffix(v, "-dirty") || v == "dev" {
+		fmt.Printf("warning: building release from non-release version %q\n", v)
+	}
+	if err := os.RemoveAll("dist"); err != nil {
+		return err
+	}
+	if err := os.MkdirAll("dist", 0o755); err != nil {
+		return err
+	}
+	var sums []string
+	for _, t := range releaseTargets {
+		bin := "sapling"
+		ext := ".tar.gz"
+		if t.goos == "windows" {
+			bin += ".exe"
+			ext = ".zip"
+		}
+		tmp, err := os.MkdirTemp("", "sapling-release")
+		if err != nil {
+			return err
+		}
+		binPath := filepath.Join(tmp, bin)
+		env := map[string]string{"GOOS": t.goos, "GOARCH": t.goarch, "CGO_ENABLED": "0"}
+		if err := sh.RunWithV(env, "go", "build", "-trimpath", "-ldflags", "-s -w "+ldflags(), "-o", binPath, "./cmd/sapling"); err != nil {
+			os.RemoveAll(tmp)
+			return err
+		}
+		name := fmt.Sprintf("sapling_%s_%s_%s%s", v, t.goos, t.goarch, ext)
+		out := filepath.Join("dist", name)
+		files := []string{binPath, "LICENSE", "README.md"}
+		if t.goos == "windows" {
+			err = writeZip(out, files)
+		} else {
+			err = writeTarGz(out, files)
+		}
+		os.RemoveAll(tmp)
+		if err != nil {
+			return err
+		}
+		sum, err := sha256File(out)
+		if err != nil {
+			return err
+		}
+		sums = append(sums, fmt.Sprintf("%s  %s", sum, name))
+	}
+	if err := os.WriteFile(filepath.Join("dist", "checksums.txt"), []byte(strings.Join(sums, "\n")+"\n"), 0o644); err != nil {
+		return err
+	}
+	fmt.Println("release files written to dist/")
+	return nil
+}
+
+func sha256File(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}
+
+func writeTarGz(out string, files []string) error {
+	f, err := os.Create(out)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	for _, p := range files {
+		info, err := os.Stat(p)
+		if err != nil {
+			return err
+		}
+		mode := int64(0o644)
+		if strings.HasPrefix(filepath.Base(p), "sapling") {
+			mode = 0o755
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: filepath.Base(p), Mode: mode, Size: info.Size()}); err != nil {
+			return err
+		}
+		if err := copyFile(tw, p); err != nil {
+			return err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	if err := gz.Close(); err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+func writeZip(out string, files []string) error {
+	f, err := os.Create(out)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	zw := zip.NewWriter(f)
+	for _, p := range files {
+		w, err := zw.Create(filepath.Base(p))
+		if err != nil {
+			return err
+		}
+		if err := copyFile(w, p); err != nil {
+			return err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+func copyFile(w io.Writer, path string) error {
+	src, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	_, err = io.Copy(w, src)
+	return err
 }

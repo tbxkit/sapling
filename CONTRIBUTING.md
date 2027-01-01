@@ -47,4 +47,16 @@ is up to date with `main`.
 Dependabot opens update pull requests every week. Merge the green ones; fix or
 close a red one. Read the changelog before a major version.
 
-There are no releases yet, so people install from source.
+## Releasing
+
+Versions follow semver and start at `v0.1.0`; everything is beta until 1.0.
+
+1. Make sure `main` is green.
+2. Try it locally: `mage release` writes archives and `checksums.txt` to
+   `dist/` and publishes nothing. Set `SAPLING_VERSION=v0.1.0` to name the
+   files for a specific version.
+3. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`.
+
+The Release workflow runs `mage check`, then `mage release`, and attaches the
+files to a GitHub release. It fails rather than overwrite an existing release,
+and a tag is never moved: to fix a bad release, publish the next version.
